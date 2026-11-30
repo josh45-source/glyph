@@ -15,7 +15,8 @@ set_scale(
   reverse = FALSE,
   label = NULL,
   format = NULL,
-  base = NULL
+  base = NULL,
+  expand = 0.05
 )
 }
 \arguments{
@@ -27,12 +28,14 @@ set_scale(
 "band", "quantize", "threshold"}
 
 \item{domain}{Explicit domain (data range). NULL for auto. A domain set
-here is used as given, so it is also how to start the value axis of a
-bar, area or histogram somewhere other than zero.}
+here is used exactly as given, with no padding (\code{expand}) and no
+rounding (\code{nice}), so it is also how to start the value axis of a bar,
+area or histogram somewhere other than zero.}
 
 \item{range}{Explicit output range. For color: a palette name or vector.}
 
-\item{nice}{Round domain to nice values (TRUE/FALSE)}
+\item{nice}{Round domain to nice values (TRUE/FALSE). A \code{domain} set
+here is never rounded.}
 
 \item{zero}{Force zero in domain (TRUE/FALSE). Bar, area and histogram
 marks always include zero on their value axis unless \code{domain} is set.}
@@ -44,6 +47,17 @@ marks always include zero on their value axis unless \code{domain} is set.}
 \item{format}{Format string for tick labels (e.g. "$.2f", "\%b \%Y")}
 
 \item{base}{Log base, used when \code{type = "log"} (default 10 if NULL)}
+
+\item{expand}{Padding around the data on a position axis (\code{"x"} or
+\code{"y"}), as a fraction of the data's range added on each side before the
+axis is rounded to nice values, like ggplot2's default. The default,
+0.05, keeps points at the data's minimum and maximum off the axis lines.
+\code{0} turns padding off. On a log scale the padding is a fraction of the
+range in log space. It applies to quantitative and date axes, not to a
+\code{domain} set here, which is used as given. Bars, areas and histograms
+still start flush on the axis at zero, padded only at their other end.
+Faceted and composed panels that share an axis are padded alike, so
+they still line up.}
 }
 \value{
 Modified glyph_spec
@@ -56,4 +70,10 @@ glyph(mtcars, x = wt, y = mpg) |>
   mark_point(color = cyl) |>
   set_scale("y", "linear", zero = TRUE, label = "Miles per gallon") |>
   set_scale("color", "ordinal", range = "Set2")
+
+# No padding: the axes end at the data's minimum and maximum.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point() |>
+  set_scale("x", expand = 0) |>
+  set_scale("y", expand = 0)
 }

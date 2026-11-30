@@ -311,7 +311,8 @@ test_that("dates and date-times are spread along their axis, in any time zone (#
 
   # Daily ticks fall on UTC midnights, each where the point for that day is
   # (d3 draws ticks half a pixel over, for a crisp line). At this scale eight
-  # hours is about 17 pixels.
+  # hours is about 17 pixels. Ticks in the padding past the first and last
+  # days (#66) have no point.
   ticks <- js(s, "(() => {
     const points = [...document.querySelectorAll('#days circle')];
     return [...document.querySelectorAll('#days .axis-x .tick')].map(t => {
@@ -320,10 +321,10 @@ test_that("dates and date-times are spread along their axis, in any time zone (#
                gap: p ? Math.abs(+t.getAttribute('transform').match(/translate\\(([-\\d.e]+)/)[1] - +p.getAttribute('cx')) : null };
     }); })()")
   expect_gt(length(ticks), 3)
-  for (t in ticks) {
-    expect_true(t$midnight)
-    expect_lt(t$gap, 1)
-  }
+  for (t in ticks) expect_true(t$midnight)
+  at_points <- Filter(function(t) !is.null(t$gap), ticks)
+  expect_gt(length(at_points), 3)
+  for (t in at_points) expect_lt(t$gap, 1)
 
   # Tooltips read as R prints the values: not a day early, not in the
   # browser's time zone.
@@ -673,5 +674,129 @@ test_that("free scales in a grid are shared along each row or column, as in face
     expect_spans(m, "x", c(4, 6, 8), split(mtcars$wt, mtcars$cyl))
     expect_true(all(m[, c("xl", "yl")] == 1))
   }
+  expect_length(page_errors(s), 0)
+})
+
+test_that("axes leave room around the data, so no point sits on an axis line (#66)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  econ <- data.frame(
+    date = seq(as.Date("1967-07-01"), by = "month", length.out = 120),
+    unemploy = 2900 + 30 * (1:120) + 400 * sin(1:120 / 6)
+  )
+  bars <- data.frame(g = c("a", "b", "c"), v = c(3, 7, 10))
+  s <- open_page(save_widgets(list(
+    scatter = render(p),
+    off = render(p |> set_scale("x", expand = 0) |> set_scale("y", expand = 0)),
+    wide = render(p |> set_scale("y", expand = 0.2)),
+    domain = render(p |> set_scale("y", domain = c(10, 35))),
+    none = render(p |> facet(rows = cyl, cols = gear)),
+    y = render(p |> facet(rows = cyl, cols = gear, free_scales = "y")),
+    x = render(p |> facet(rows = cyl, cols = gear, free_scales = "x")),
+    both = render(p |> facet(rows = cyl, cols = gear, free_scales = "both")),
+    wrapped = render(p |> facet(cols = cyl, free_scales = "both")),
+    bars = render(glyph(bars, x = g, y = v) |> mark_bar()),
+    down = render(glyph(transform(bars, v = -v), x = g, y = v) |> mark_bar()),
+    histogram = render(glyph(mtcars, x = mpg) |> mark_histogram()),
+    dates = render(glyph(econ, x = date, y = unemploy) |> mark_line()),
+    log = render(glyph(mtcars, x = hp, y = disp) |> mark_point() |> set_scale("y", type = "log")),
+    single = render(glyph(data.frame(x = 1:5, y = 3), x = x, y = y) |> mark_point()),
+    shared = render(compose(p, glyph(mtcars, x = wt, y = qsec) |> mark_point(), shared_scales = "x"))
+  )), width = 700, height = 6900)
+
+  # For each plot in div `id` (each facet or compose() panel): its x and y
+  # domains (dates in ms), and how close the nearest point's centre comes to
+  # the plot's edges (its axis lines), as a fraction of the plot's size.
+  plots <- function(id) {
+    d <- js(s, sprintf("[...document.querySelectorAll('#%s .glyph-plot')].map(g => {
+      const sc = g.__glyphScales, w = Math.abs(sc.x.range()[1] - sc.x.range()[0]), h = Math.abs(sc.y.range()[0] - sc.y.range()[1]);
+      const gaps = [...g.querySelectorAll('circle')].map(c => {
+        const cx = +c.getAttribute('cx'), cy = +c.getAttribute('cy');
+        return Math.min(cx / w, 1 - cx / w, cy / h, 1 - cy / h);
+      });
+      const dom = a => sc[a].bandwidth ? [NaN, NaN] : sc[a].domain().map(Number);
+      return [...dom('x'), ...dom('y'), gaps.length ? Math.min(...gaps) : NaN];
+    })", id))
+    m <- do.call(rbind, lapply(d, function(r) vapply(r, function(v) if (is.null(v)) NA_real_ else v, 0)))
+    colnames(m) <- c("x0", "x1", "y0", "y1", "gap")
+    m
+  }
+  # The domain [d0, d1] reaches at least `expand` of the values' range past
+  # each end of them.
+  expect_padded <- function(d0, d1, values, expand = 0.05) {
+    r <- range(values)
+    pad <- expand * diff(r)
+    expect_lte(d0, r[1] - pad + 1e-9)
+    expect_gte(d1, r[2] + pad - 1e-9)
+  }
+
+  # A scatter plot: 5% of the data's range past each end, so the outermost
+  # points are at least 4% of the plot (5% / 110%) inside its edges.
+  sc <- plots("scatter")
+  expect_padded(sc[, "x0"], sc[, "x1"], mtcars$wt)
+  expect_padded(sc[, "y0"], sc[, "y1"], mtcars$mpg)
+  expect_gt(sc[, "gap"], 0.04)
+  # expand = 0 turns it off: points sit on the axis lines again.
+  expect_lt(plots("off")[, "gap"], 0.01)
+  # A larger expand pads more.
+  wide <- plots("wide")
+  expect_padded(wide[, "y0"], wide[, "y1"], mtcars$mpg, 0.2)
+  # A domain set with set_scale() is used exactly as given.
+  expect_equal(unname(plots("domain")[, c("y0", "y1")]), c(10, 35))
+
+  # Facets, with each free_scales option: no point on an axis line in any
+  # panel (panel 8, cyl 8 and gear 4, is empty), and each panel's domains
+  # pad the data of the panels they are shared with.
+  row <- rep(c(4, 6, 8), each = 3)
+  col <- rep(c(3, 4, 5), 3)
+  for (id in c("none", "y", "x", "both")) {
+    m <- plots(id)
+    expect_true(all(m[-8, "gap"] > 0.04), label = paste(id, "gaps"))
+    for (i in 1:9) {
+      ys <- if (id %in% c("y", "both")) mtcars$mpg[mtcars$cyl == row[i]] else mtcars$mpg
+      xs <- if (id %in% c("x", "both")) mtcars$wt[mtcars$gear == col[i]] else mtcars$wt
+      expect_padded(m[i, "y0"], m[i, "y1"], ys)
+      expect_padded(m[i, "x0"], m[i, "x1"], xs)
+    }
+    # Shared axes still line up.
+    if (id %in% c("none", "x")) expect_equal(nrow(unique(m[, c("y0", "y1")])), 1)
+    if (id %in% c("none", "y")) expect_equal(nrow(unique(m[, c("x0", "x1")])), 1)
+  }
+  m <- plots("wrapped")
+  expect_true(all(m[, "gap"] > 0.04))
+  for (i in 1:3) expect_padded(m[i, "y0"], m[i, "y1"], mtcars$mpg[mtcars$cyl == c(4, 6, 8)[i]])
+
+  # Bars and histograms start flush at zero, with padding only above (or,
+  # for bars below zero, only below).
+  b <- plots("bars")
+  expect_identical(unname(b[, "y0"]), 0)
+  expect_gte(b[, "y1"], 10.5)
+  d <- plots("down")
+  expect_identical(unname(d[, "y1"]), 0)
+  expect_lte(d[, "y0"], -10.5)
+  expect_identical(unname(plots("histogram")[, "y0"]), 0)
+  flush <- js(s, "(() => { const g = document.querySelector('#bars .glyph-plot'), h = Math.abs(g.__glyphScales.y.range()[0] - g.__glyphScales.y.range()[1]);
+    return [...g.querySelectorAll('.marks-bar rect')].map(r => +r.getAttribute('y') + +r.getAttribute('height') - h); })()")
+  expect_equal(unlist(flush), rep(0, 3), tolerance = 1e-6)
+
+  # Dates: 5% of the time span past the first and last dates.
+  dt <- plots("dates")
+  expect_padded(dt[, "x0"], dt[, "x1"], as.numeric(econ$date) * 864e5)
+
+  # A log scale is padded in log space.
+  lg <- plots("log")
+  expect_padded(log(lg[, "y0"]), log(lg[, "y1"]), log(mtcars$disp))
+  expect_gt(lg[, "gap"], 0.04)
+
+  # A single value sits inside its axis, not on it.
+  sg <- plots("single")
+  expect_lt(sg[, "y0"], 3)
+  expect_gt(sg[, "y1"], 3)
+  expect_gt(sg[, "gap"], 0.04)
+
+  # compose() panels sharing x are padded once and still line up.
+  sh <- plots("shared")
+  expect_equal(sh[1, c("x0", "x1")], sh[2, c("x0", "x1")])
+  expect_padded(sh[1, "x0"], sh[1, "x1"], mtcars$wt)
   expect_length(page_errors(s), 0)
 })
