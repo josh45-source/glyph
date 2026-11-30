@@ -200,3 +200,31 @@ window.axisMap = function(axis, root) {
   return px => a.v + (px - a.px) / slope;
 };
 "
+
+# ---- Reported selections ---------------------------------------------------------
+#
+# The row numbers a widget reports as its selection, read from its
+# "glyph-selection" events, which carry what Shiny receives as
+# input$<id>_selected (see R/shiny.R and selectionValue() in glyph.js).
+
+# Records what each widget reports, under the id of the div it was saved in
+# (see save_widgets() above).
+watch_selections <- function(s) {
+  js(s, "window.__selections = {};
+    document.querySelectorAll('body > div[id]').forEach(div => {
+      const seen = window.__selections[div.id] = [];
+      div.querySelector('.html-widget').addEventListener('glyph-selection', e => seen.push(e.detail));
+    }); true")
+}
+
+# Every value the widget in div `id` has reported, as the server would get it.
+reported <- function(s, id) {
+  lapply(js(s, sprintf("window.__selections['%s']", id)), selection_from_json)
+}
+
+# The value the server would hold now: the last one reported.
+current <- function(s, id) {
+  values <- reported(s, id)
+  if (length(values) == 0) return(NULL)
+  values[[length(values)]]
+}

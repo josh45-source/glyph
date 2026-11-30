@@ -61,6 +61,7 @@ run_app <- function(glyph, port, log_dir) {
     glyphOutput("scatter", width = "600px", height = "400px"),
     glyphOutput("layout", width = "900px", height = "400px"),
     glyphOutput(shiny::NS("module", "plot"), width = "600px", height = "300px"),
+    glyphOutput("legend", width = "600px", height = "300px"),
     # Fills the page's width, so a window resize redraws it (#57).
     glyphOutput("fluid", width = "100%", height = "300px")
   )
@@ -76,10 +77,14 @@ run_app <- function(glyph, port, log_dir) {
         gaps = glyph(gaps, x = a, y = log(b)) |> mark_point() |> interact(brush = TRUE)
       )
     })
+    # A colour legend that filters (#73).
+    output$legend <- renderGlyph(
+      glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl)) |> selection("legend", type = "legend")
+    )
     output$fluid <- renderGlyph(
       glyph(mtcars, x = wt, y = mpg) |> mark_point() |> interact(brush = TRUE)
     )
-    for (id in c("scatter", "layout", "fluid")) local({
+    for (id in c("scatter", "layout", "legend", "fluid")) local({
       name <- paste0(id, "_selected")
       shiny::observeEvent(input[[name]], ignoreNULL = FALSE, ignoreInit = TRUE, {
         record(name, input[[name]])
@@ -122,7 +127,7 @@ test_that("a Shiny server receives the selected rows", {
     Sys.sleep(0.2)
   }
 
-  s <- open_page(url, width = 1000, height = 1300)
+  s <- open_page(url, width = 1000, height = 1900)
   gaps <- data.frame(a = c(1.3, NA, 2.5, 3.1, 4.7, 2.2, 3.8), b = c(2.1, 3.3, NA, 4.4, 1.6, 3.0, 2.6))
   kept <- which(!is.na(gaps$a) & !is.na(gaps$b))
 
@@ -161,6 +166,13 @@ test_that("a Shiny server receives the selected rows", {
   brush_over(s, "module-plot")
   expect_identical(received(), list(input = "module:plot_selected", value = seq_len(nrow(mtcars))))
 
+  # Hiding a legend entry sends the rows still shown (#73). (The module's
+  # brush is cleared first, as a click elsewhere on the page clears it.)
+  clear_brush(s, "module-plot")
+  expect_identical(received(), list(input = "module:plot_selected", value = NULL))
+  click_on(s, "legend", ".legend-item rect", "d === '4'")
+  expect_identical(received(), list(input = "legend_selected", value = which(mtcars$cyl != 4)))
+
   # A window resize redraws a plot but keeps its brush, and sends the server
   # nothing (#57).
   brush_over(s, "fluid", from = c(0.02, 0.02), to = c(0.5, 1))
@@ -171,7 +183,7 @@ test_that("a Shiny server receives the selected rows", {
   brushed <- which(mtcars$wt >= range[1] & mtcars$wt <= range[2])
   expect_identical(received(), list(input = "fluid_selected", value = brushed))
   width <- js(s, "document.querySelector('#fluid svg').getBoundingClientRect().width")
-  s$Emulation$setDeviceMetricsOverride(width = 700, height = 1300, deviceScaleFactor = 1, mobile = FALSE)
+  s$Emulation$setDeviceMetricsOverride(width = 700, height = 1900, deviceScaleFactor = 1, mobile = FALSE)
   wait_until(s, sprintf("document.querySelector('#fluid svg').getBoundingClientRect().width < %f", width - 100))
   Sys.sleep(0.5)
   # The server got nothing new, so input$fluid_selected is unchanged, and

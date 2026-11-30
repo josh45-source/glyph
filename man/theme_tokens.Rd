@@ -16,6 +16,7 @@ theme_tokens(
   border = NULL,
   padding = NULL,
   title_size = NULL,
+  legend = NULL,
   strip_size = NULL,
   strip_weight = NULL,
   strip_fg = NULL,
@@ -50,6 +51,18 @@ axis title on the left and bottom, the title and subtitle on top, and the
 caption at the bottom.}
 
 \item{title_size}{Title font size multiplier (relative to font_size)}
+
+\item{legend}{Where the colour legend goes: \code{"right"} (the default),
+\code{"bottom"}, or \code{"none"} for no legend. A plot that maps colour draws
+one, titled with the colour scale's label (the mapping, or
+\code{set_scale("color", label =)}), with an entry for each colour in factor
+level order. The plot area makes room for it: on the right, entries
+stack in as many columns as they need; at the bottom, they flow in rows
+under the x axis. Long labels are cut short with an ellipsis and shown
+in full on hover. A facet grid has one legend for all its panels; an
+\code{\link[=inset]{inset()}} plot, too small for one, has none. With
+\code{selection(type = "legend")}, clicking an entry filters by it, and the
+legend is drawn (on the right) even with \code{"none"}.}
 
 \item{strip_size}{Font size of facet strip labels in px. Follows
 \code{font_size} (at 0.9 of it) unless set.}
@@ -93,6 +106,11 @@ glyph(mtcars, x = wt, y = mpg) |>
 glyph(mtcars, x = wt, y = mpg) |>
   mark_point() |>
   theme_tokens(font = "IBM Plex Sans", bg = "#fafafa", grid = "y")
+
+# The colour legend under the plot, or none at all.
+p <- glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl))
+p |> theme_tokens(legend = "bottom")
+p |> theme_tokens(legend = "none")
 
 # Facet strips: larger, normal-weight labels on a pale blue strip.
 glyph(mtcars, x = wt, y = mpg) |>

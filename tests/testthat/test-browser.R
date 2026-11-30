@@ -1217,3 +1217,139 @@ test_that("set_scale(format =) formats ticks and reverse = TRUE flips the axis (
   expect_equal(view(), original, tolerance = 1e-9)
   expect_length(page_errors(s), 0)
 })
+
+test_that("a colour mapping draws a legend that never overlaps the plot (#73)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg)
+  cp <- p |> mark_point(color = factor(cyl))
+  tt <- function(x) titles(x, title = "Motor Trend Cars", subtitle = "Weight vs fuel efficiency", caption = "Source: mtcars")
+  long <- data.frame(x = 1:6, y = c(3, 5, 2, 6, 4, 7),
+    g = c("A very long category name that goes on and on", "Short", "Medium length label", "B",
+          "Another fairly long label here", "C"))
+  many <- data.frame(x = 1:40, y = sin(1:40), g = factor(sprintf("group %02d", 1:40)))
+  s <- open_page(save_widgets(list(
+    right = render(cp |> tt()),
+    labelled = render(p |> mark_point(color = factor(cyl, levels = c(8, 4, 6))) |> scale_color("Set2", label = "Cylinders")),
+    bottom = render(cp |> theme_tokens(legend = "bottom") |> tt()),
+    none = render(cp |> theme_tokens(legend = "none")),
+    nocolour = render(p |> mark_point()),
+    long = render(glyph(long, x = x, y = y) |> mark_point(color = g)),
+    many = render(glyph(many, x = x, y = y) |> mark_point(color = g)),
+    manybottom = render(glyph(many, x = x, y = y) |> mark_point(color = g) |> theme_tokens(legend = "bottom")),
+    grid = render(cp |> facet(rows = am, cols = gear) |> tt()),
+    gridbottom = render(cp |> facet(cols = gear) |> theme_tokens(legend = "bottom")),
+    gridfilter = render(cp |> facet(cols = am) |> selection("legend", type = "legend")),
+    composed = render(compose(cp, p |> mark_point(color = factor(gear)) |> scale_color("Dark2"))),
+    inset = render(p |> mark_point() |> inset(p |> mark_point(color = factor(gear)))),
+    marginals = render(cp |> marginals(x = "histogram", y = "density") |> tt()),
+    dark = render(cp |> theme_tokens(preset = "dark"))
+  )), width = 700, height = 6700)
+  watch_selections(s)
+
+  # Each legend in div `id`: its title, entries, swatch colours, box, whether
+  # entries take clicks, and which of the other things drawn in the widget
+  # it overlaps (the plot areas, titles, caption, axis titles and ticks,
+  # strips and marginal strips).
+  legends <- function(id) js(s, sprintf("(() => {
+    const root = document.getElementById('%s');
+    const box = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+    const overlap = (a, b) => a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5;
+    const areas = [...root.querySelectorAll('.glyph-plot')].filter(g => !g.closest('.glyph-inset')).map(g => {
+      const x = g.querySelector('.axis-x .domain'), y = g.querySelector('.axis-y .domain');
+      return [box(x)[0], box(y)[1], box(x)[2], box(y)[3]]; });
+    const others = [...root.querySelectorAll('.glyph-title, .glyph-subtitle, .glyph-caption, .glyph-facet-title, ' +
+      '.glyph-facet-subtitle, .glyph-facet-caption, .axis-title, .glyph-facet-axis-title, .glyph-strip, .marginal-x, ' +
+      '.marginal-y, .axis-x .tick text, .axis-y .tick text')].map(e => ({ cls: e.getAttribute('class'), box: box(e) }));
+    const widget = box(root.querySelector('.html-widget'));
+    return [...root.querySelectorAll('.glyph-legend')].map(l => {
+      const b = box(l);
+      const items = [...l.querySelectorAll('.legend-item')];
+      return {
+        position: l.getAttribute('data-position'),
+        title: (l.querySelector('.legend-title') || {}).textContent ?? null,
+        labels: items.map(i => i.querySelector('text').textContent),
+        full: items.map(i => { const t = i.querySelector('title'); return t ? t.textContent : i.querySelector('text').textContent; }),
+        fills: items.map(i => d3.color(i.querySelector('rect').getAttribute('fill')).formatHex()),
+        textFill: items.length ? items[0].querySelector('text').getAttribute('fill') : null,
+        box: b, cursor: items.length ? getComputedStyle(items[0]).cursor : null,
+        inside: b[0] >= widget[0] - 0.5 && b[2] <= widget[2] + 0.5 && b[1] >= widget[1] - 0.5 && b[3] <= widget[3] + 0.5,
+        overlapsPlot: areas.some(a => overlap(a, b)),
+        overlaps: others.filter(o => overlap(o.box, b)).map(o => o.cls),
+        area: areas[0]
+      };
+    });
+  })()", id))
+  clear_of_everything <- function(l, what) {
+    expect_true(l$inside, label = paste(what, "inside the widget"))
+    expect_false(l$overlapsPlot, label = paste(what, "clear of the plot area"))
+    expect_identical(unlist(l$overlaps), NULL, label = paste(what, "clear of titles, axes and strips"))
+  }
+
+  # On the right by default, titled with the mapping, in level order, with
+  # the palette's colours; a plain legend takes no clicks.
+  r <- legends("right")
+  expect_length(r, 1)
+  r <- r[[1]]
+  expect_identical(r$position, "right")
+  expect_identical(r$title, "factor(cyl)")
+  expect_identical(unlist(r$labels), c("4", "6", "8"))
+  expect_identical(unlist(r$fills), unlist(js(s, "d3.schemeTableau10.slice(0, 3)")))
+  expect_gt(r$box[[1]], r$area[[3]])
+  expect_identical(r$cursor, "auto")
+  clear_of_everything(r, "right")
+  before <- js(s, "[...document.querySelectorAll('#right circle')].map(c => c.getAttribute('opacity'))")
+  click_on(s, "right", ".legend-item rect", "d === '4'")
+  expect_identical(js(s, "[...document.querySelectorAll('#right circle')].map(c => c.getAttribute('opacity'))"), before)
+  expect_length(reported(s, "right"), 0)
+  # A label set with scale_color(), and the factor's own level order.
+  l <- legends("labelled")[[1]]
+  expect_identical(l$title, "Cylinders")
+  expect_identical(unlist(l$labels), c("8", "4", "6"))
+  expect_identical(unlist(l$fills), unlist(js(s, "d3.schemeSet2.slice(0, 3)")))
+  # At the bottom: under the x axis title, above the caption.
+  b <- legends("bottom")[[1]]
+  expect_identical(b$position, "bottom")
+  expect_gt(b$box[[2]], b$area[[4]])
+  clear_of_everything(b, "bottom")
+  # None when turned off, or when no colour is mapped.
+  expect_length(legends("none"), 0)
+  expect_length(legends("nocolour"), 0)
+  # Long labels are cut short, in full on hover; many categories wrap into
+  # columns or rows. None of it overlaps.
+  lg <- legends("long")[[1]]
+  expect_true(any(grepl("…$", unlist(lg$labels))))
+  expect_true("A very long category name that goes on and on" %in% unlist(lg$full))
+  clear_of_everything(lg, "long labels")
+  for (id in c("many", "manybottom")) {
+    m <- legends(id)[[1]]
+    expect_length(m$labels, 40)
+    clear_of_everything(m, id)
+  }
+  # A facet grid: one legend for all the panels.
+  for (id in c("grid", "gridbottom", "gridfilter")) {
+    g <- legends(id)
+    expect_length(g, 1)
+    clear_of_everything(g[[1]], id)
+  }
+  # Its entries filter every panel when clickable, and the grid reports the
+  # rows once.
+  expect_identical(legends("gridfilter")[[1]]$cursor, "pointer")
+  click_on(s, "gridfilter", ".legend-item rect", "d === '4'")
+  wait_until(s, "window.__selections.gridfilter.length > 0")
+  Sys.sleep(0.2)
+  expect_length(reported(s, "gridfilter"), 1)
+  expect_identical(current(s, "gridfilter"), which(mtcars$cyl != 4))
+  expect_identical(js(s, "[...document.querySelectorAll('#gridfilter circle')].filter(c => +c.getAttribute('opacity') < 0.1).length"),
+                   sum(mtcars$cyl == 4))
+  # compose(): a legend per panel, each with its own palette.
+  cps <- legends("composed")
+  expect_length(cps, 2)
+  expect_identical(vapply(cps, `[[`, "", "title"), c("factor(cyl)", "factor(gear)"))
+  for (l in cps) clear_of_everything(l, "composed")
+  # An inset has none; marginals keep clear of it.
+  expect_length(legends("inset"), 0)
+  clear_of_everything(legends("marginals")[[1]], "marginals")
+  # The dark theme's text colour.
+  expect_identical(legends("dark")[[1]]$textFill, "#e0e0e0")
+  expect_length(page_errors(s), 0)
+})

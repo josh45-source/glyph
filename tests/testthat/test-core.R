@@ -879,3 +879,20 @@ test_that("set_scale(format =, reverse =) are checked, and a format fits its axi
   expect_identical(sc$label, "mpg")
   expect_identical(compile(p |> set_scale("y", label = "Miles"))$spec$scales$y$label, "Miles")
 })
+
+test_that("theme_tokens(legend =) places or removes the colour legend (#73)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl))
+  # On the right unless set, in every preset.
+  expect_identical(p$theme$legend, "right")
+  for (preset in c("light", "dark", "minimal", "publication", "presentation")) {
+    expect_identical((p |> theme_tokens(preset = preset))$theme$legend, "right")
+  }
+  for (where in c("right", "bottom", "none")) {
+    expect_identical(compile(p |> theme_tokens(legend = where))$spec$theme$legend, where)
+  }
+  # The last call wins, as for other tokens.
+  expect_identical((p |> theme_tokens(legend = "none") |> theme_tokens(preset = "dark"))$theme$legend, "right")
+  expect_identical((p |> theme_tokens(preset = "dark", legend = "bottom"))$theme$legend, "bottom")
+  expect_error(theme_tokens(p, legend = "left"), '"right", "bottom" or "none"')
+  expect_error(theme_tokens(p, legend = TRUE), '"right", "bottom" or "none"')
+})
