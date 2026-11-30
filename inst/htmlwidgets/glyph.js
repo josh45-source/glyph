@@ -338,7 +338,11 @@ function renderSpecInto(container, spec, opts) {
   const header = headerLayout(theme, (text, size, weight) => textMetrics(svg, text, size, weight, font));
   const top0 = opts.pad ? opts.pad.top : Math.max(basePad, header.bottom ? header.bottom + 10 : 0);
   const topPad = top0 + (marginal && marginal.x ? H * marginalFrac : 0);
-  const rightPad = basePad + (marginal && marginal.y ? W * marginalFrac : 0);
+  const marginW = marginal && marginal.y ? W * marginalFrac : 0;
+  let rightPad = basePad + marginW;
+  // The colour legend (#73): not in a facet panel, whose grid draws one.
+  const legend = opts.pad || opts.legend === false ? null : legendInfo(spec, data, theme);
+  let legendLay = null, legendAt = null;
   let pad = opts.pad;
   if (!pad) {
     const axisFont = (theme.font_size || 12) * 0.85;
@@ -350,11 +354,28 @@ function renderSpecInto(container, spec, opts) {
       axisLabelExtents(svg, buildScales(spec, data, iw, ih, forced), iw, ih, theme, opts.axes, spec.scales);
     const guessW = Math.max(20, W - basePad - rightPad);
     let m = measure(guessW, Math.max(20, H - topPad - basePad));
-    const bottom = Math.max(basePad,
-      (m.x ? m.x : 0) + (xTitle ? 4 + titleHeight(xTitle) : 0) + 6 + header.captionH);
-    m = measure(guessW, Math.max(20, H - topPad - bottom));
+    const axisBlock = (m.x ? m.x : 0) + (xTitle ? 4 + titleHeight(xTitle) : 0);
+    // A bottom legend goes between the x axis and the caption.
+    if (legend && legend.position === "bottom") {
+      legendLay = legendLayout(svg, legend, theme, Math.max(60, W - 2 * basePad), H, Math.max(40, W * 0.4));
+    }
+    const legendH = legendLay ? legendLay.h + 10 : 0;
+    const bottom = Math.max(basePad, axisBlock + 6 + legendH + header.captionH);
+    const innerH0 = Math.max(20, H - topPad - bottom);
+    // A right legend goes right of the plot (and of a marginal strip), in
+    // columns as tall as the plot area.
+    if (legend && legend.position === "right") {
+      legendLay = legendLayout(svg, legend, theme, W * 0.4, innerH0, Math.max(40, Math.min(200, W * 0.25)));
+      rightPad = marginW + Math.max(basePad, legendLay.w + 20);
+    }
+    m = measure(Math.max(20, W - basePad - rightPad), innerH0);
     const left = Math.max(basePad, (m.y ? m.y : 0) + (yTitle ? 4 + titleHeight(yTitle) : 0) + 4);
     pad = { top: topPad, right: rightPad, bottom, left };
+    if (legendLay) {
+      legendAt = legend.position === "right"
+        ? [left + (W - left - rightPad) + marginW + 12, topPad]
+        : [left, topPad + innerH0 + axisBlock + 10];
+    }
   }
   const plotArea = svg.append("g")
     .attr("class", "glyph-plot")
@@ -433,12 +454,16 @@ function renderSpecInto(container, spec, opts) {
     addZoom(svg.node(), plotArea, dragState);
   }
 
-  // --- Legend (for selection(type = "legend")) ---
+  // --- Legend (#73) ---
+  // Filtering by entry for selection(type = "legend"), also in a facet panel,
+  // where the grid's legend drives it (see renderFacets()).
   const selections = spec.interact?.selections || {};
   const legendSel = Object.values(selections).find(s => s.type === "legend");
-  let legendApi = null;
-  if (legendSel && scales.color) {
-    legendApi = drawLegend(svg, scales.color, legendSel, markRegistry, W, basePad, theme, spec.scales?.color?.label, report, view);
+  const filter = legendSel && scales.color ? legendFilter(scales.color, markRegistry, report, view) : null;
+  if (legendLay) {
+    const box = drawLegendBox(svg, legendAt[0], legendAt[1], legendLay, legend, theme,
+                              filter ? d => filter.toggle(d) : null);
+    if (filter) filter.onChange = hidden => box.refresh(hidden);
   }
 
   // --- A resize keeps the selection (#57) ---
@@ -449,7 +474,7 @@ function renderSpecInto(container, spec, opts) {
   if (prev) {
     restoring = true;
     try {
-      if (prev.view.legend && legendApi) legendApi.restore(prev.view.legend);
+      if (prev.view.legend && filter) filter.restore(prev.view.legend);
       if (prev.view.click) {
         const entry = markRegistry[prev.view.click.entry];
         if (entry && entry.restoreClick) entry.restoreClick(prev.view.click.idx);
@@ -495,7 +520,7 @@ function renderSpecInto(container, spec, opts) {
   if (marginal) {
     const fields = { x: getPanelField(spec, "x"), y: getPanelField(spec, "y") };
     drawMarginals(svg, scales, data, marginal, theme, fields, {
-      left: pad.left, top0, topPad, basePad, rightPad, innerW
+      left: pad.left, top0, topPad, marginW, innerW
     });
   }
 
@@ -533,7 +558,7 @@ function renderSpecInto(container, spec, opts) {
   // The plot's scales, for tests and debugging.
   plotArea.property("__glyphScales", scales);
   return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection,
-           replaySelection };
+           replaySelection, legendFilter: filter };
 }
 
 // The ascent (above the baseline) and height of `text` in a font, measured
@@ -581,7 +606,9 @@ function headerLayout(theme, measure) {
 function glyphBox(textSel, size) {
   let b = null;
   try { b = textSel.node().getBBox(); } catch (e) { b = null; }
-  return b && b.height ? { ascent: -b.y, height: b.height } : { ascent: size * 0.8, height: size * 1.05 };
+  if (b && b.height) return { ascent: -b.y, height: b.height, width: b.width };
+  const text = textSel.text() || "";
+  return { ascent: size * 0.8, height: size * 1.05, width: text.length * size * 0.6 };
 }
 
 // How far tick labels reach from their axis line: left of a y axis or below
@@ -1145,16 +1172,28 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     .style("position", "absolute").style("visibility", "hidden").attr("width", 10).attr("height", 10);
   const header = headerLayout(theme, (text, size, weight) =>
     textMetrics(measureSvg, text, size, weight, theme.font || "system-ui"));
-  measureSvg.remove();
   const titleH = header.bottom ? Math.ceil(header.bottom) + 6 : 0;
   const captionH = header.captionH;
   const topBand = topStrips.length ? stripH + 1 : 0;
-  const rightExtra = rightStrips.length ? Math.max(padX, 3 + stripH) : padX;
+  // One colour legend for the grid (#73), right of the row strips or below
+  // the x axis title; the panels draw none.
+  const legend = legendInfo(spec, data, theme);
+  let legendLay = null;
+  if (legend && legend.position === "right") {
+    legendLay = legendLayout(measureSvg, legend, theme, W * 0.35,
+                             H - titleH - topBand - xTitleH - captionH, Math.max(40, Math.min(200, W * 0.25)));
+  } else if (legend) {
+    legendLay = legendLayout(measureSvg, legend, theme, Math.max(60, W - yTitleW - 20), H, Math.max(40, W * 0.4));
+  }
+  measureSvg.remove();
+  const legendRight = legendLay && legend.position === "right" ? legendLay.w + 14 : 0;
+  const legendBottom = legendLay && legend.position === "bottom" ? legendLay.h + 10 : 0;
+  const rightExtra = (rightStrips.length ? Math.max(padX, 3 + stripH) : padX) + legendRight;
 
   const padL = colY.map(y => y ? yAxisW : padX);
   const padB = rowX.map(x => x ? xAxisH : padBottom);
   const innerW = Math.max(30, (W - yTitleW - d3.sum(padL) - (cols - 1) * (padX + gap) - rightExtra) / cols);
-  const innerH = Math.max(30, (H - titleH - topBand - xTitleH - captionH - (rows - 1) * gap - rows * padTop - d3.sum(padB)) / rows);
+  const innerH = Math.max(30, (H - titleH - topBand - xTitleH - captionH - legendBottom - (rows - 1) * gap - rows * padTop - d3.sum(padB)) / rows);
 
   const cellX = [], cellW = [];
   let x = yTitleW;
@@ -1182,6 +1221,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     .style("overflow", "hidden")
     .style("background", theme.bg || "#fff");
 
+  const panelSlots = [], panelResults = [];
   cells.forEach((cs, i) => {
     const cell = wrap.append("div")
       .attr("class", "glyph-facet-panel")
@@ -1197,8 +1237,9 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
       pad: { top: padTop, right: padX, bottom: padB[cs.row], left: padL[cs.col] },
       axes: { x: cs.xLabels ? "labels" : "ticks", y: cs.yLabels ? "labels" : "ticks", titles: false },
       forceDomain: domains[i],
-      selectionSlot: childSlot(slot, "plot")
+      selectionSlot: panelSlots[i] = childSlot(slot, "plot")
     });
+    panelResults.push(result);
     // The panel's scales, for tests and debugging.
     cell.property("__glyphScales", result.scales);
   });
@@ -1242,8 +1283,35 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   if (xLabel) {
     wrap.append("div").attr("class", "glyph-facet-axis-title glyph-facet-axis-title-x").call(textStyle)
       .style("left", `${left}px`).style("width", `${right - left}px`)
-      .style("bottom", `${2 + captionH}px`).style("text-align", "center")
+      .style("bottom", `${2 + captionH + legendBottom}px`).style("text-align", "center")
       .text(xLabel);
+  }
+
+  // The grid's legend. Clicking an entry (selection(type = "legend")) filters
+  // every panel; the grid reports the panels' rows once.
+  if (legendLay) {
+    const lx = legend.position === "right"
+      ? right + (rightStrips.length ? 3 + stripH : 0) + 12 : left;
+    const ly = legend.position === "right" ? top : H - captionH - 2 - legendLay.h - 4;
+    const legendSvg = wrap.append("svg")
+      .attr("class", "glyph-facet-legend")
+      .style("position", "absolute").style("left", "0px").style("top", "0px")
+      .style("overflow", "visible").style("pointer-events", "none")
+      .attr("width", W).attr("height", H);
+    const filters = panelResults.map(r => r && r.legendFilter);
+    const clickable = legend.clickable && filters.some(Boolean);
+    let hidden = new Set();
+    const box = drawLegendBox(legendSvg, lx, ly, legendLay, legend, theme, clickable ? d => {
+      const k = valueKey(d);
+      if (hidden.has(k)) hidden.delete(k); else hidden.add(k);
+      filters.forEach((f, i) => { if (f) f.setHidden([...hidden], rows => { if (panelSlots[i]) panelSlots[i].rows = rows; }); });
+      box.refresh(hidden);
+      if (slot) slot.onChange();
+    } : null);
+    d3.select(box.node).style("pointer-events", "all");
+    // After a resize the panels have put their filtering back (#57).
+    const restored = filters.find(Boolean);
+    if (restored) { hidden = restored.hidden(); box.refresh(hidden); }
   }
   if (yLabel) {
     wrap.append("div").attr("class", "glyph-facet-axis-title glyph-facet-axis-title-y").call(textStyle)
@@ -2248,7 +2316,7 @@ function kde(values, bandwidth, ticks) {
 }
 
 function drawMarginals(svg, scales, data, marginal, theme, fields, geom) {
-  const { left, top0, topPad, basePad, rightPad, innerW } = geom;
+  const { left, top0, topPad, marginW, innerW } = geom;
   const accent = theme.accent || "#4269d0";
 
   if (marginal.x && scales.x) {
@@ -2265,7 +2333,7 @@ function drawMarginals(svg, scales, data, marginal, theme, fields, geom) {
 
   if (marginal.y && scales.y) {
     const values = fields.y ? data.map(d => +d[fields.y]).filter(v => !isNaN(v)) : [];
-    const stripW = rightPad - basePad - 4;
+    const stripW = marginW - 4;
     const g = svg.append("g")
       .attr("class", "marginal-y")
       .attr("transform", `translate(${left + innerW + 4}, ${topPad})`);
@@ -2383,71 +2451,160 @@ function drawInset(svg, layout, W, H) {
     .attr("fill", (layout.inset.theme && layout.inset.theme.bg) || "#fff")
     .attr("stroke", "#ccc").attr("stroke-width", 1);
 
+  // An inset is too small for a colour legend (#73).
   renderSpecInto(null, layout.inset, {
     targetSvg: nested,
     width: rect.w,
-    height: rect.h
+    height: rect.h,
+    legend: false
   });
 }
 
-// ---- Legend (selection type = "legend") ------------------------------------------
+// ---- Legend ----------------------------------------------------------------------
+//
+// A plot that maps colour draws a legend (#73): its title is the colour
+// scale's label, its entries the colour domain in factor level order, with
+// the scale's colours. theme_tokens(legend =) puts it on the right (the
+// default) or at the bottom, or leaves it out with "none". The layout makes
+// room for it. With selection(type = "legend") the same legend filters by a
+// click (legendFilter()); a plain legend isn't clickable.
 
-// Clicking an entry hides or shows its rows. The rows still shown are the
-// plot's selection (`report`); with every entry shown there is none.
-// Returns { restore(hidden) }, which hides the entries keyed (valueKey()) in
-// `hidden`, as clicks would, for a redraw (#57); `view.legend` records them.
-function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, label, report, view) {
-  const domain = colorScale.domain();
+// The colour legend a plot draws, or null: { scale, domain, title,
+// position, clickable }. A selection(type = "legend") needs its legend, so
+// it is drawn on the right even with legend = "none".
+function legendInfo(spec, data, theme) {
+  const scale = colorScale(spec, data);
+  if (!scale) return null;
+  const clickable = Object.values(spec.interact?.selections || {}).some(s => s.type === "legend");
+  let position = theme.legend || "right";
+  if (position !== "right" && position !== "bottom") {
+    if (!clickable) return null;
+    position = "right";
+  }
+  // The colour scale's label, or else the colour mapping as written, from
+  // the first mark that maps colour (a mapping in mark_point() makes no
+  // scale of its own).
+  let title = spec.scales?.color?.label;
+  if (title === null || title === undefined) {
+    const mark = (spec.marks || []).find(m => m.encoding?.color?.field);
+    title = mark ? mark.encoding.color.label : null;
+  }
+  return { scale, domain: scale.domain(), title: title === null || title === undefined ? null : String(title),
+           position, clickable };
+}
+
+// Lays out a legend's title and entries in at most maxW x maxH px, measuring
+// the text in `svg` as drawn. On the right, entries stack in columns of as
+// many as fit maxH; at the bottom they flow in rows after the title. A label
+// wider than maxLabelW is cut short with an ellipsis (its full text shows
+// on hover). Returns { w, h, itemH, title, items: [{ d, label, full, x, y }] }.
+function legendLayout(svg, info, theme, maxW, maxH, maxLabelW) {
+  const font = theme.font || "system-ui";
+  const size = (theme.font_size || 12) * 0.85;
+  const measure = (text, weight) => textMetrics(svg, text, size, weight || 400, font);
+  const line = measure("Ag");
+  const itemH = Math.ceil(Math.max(12, line.height)) + 3;
+  const fit = text => {
+    if (measure(text).width <= maxLabelW) return text;
+    let lo = 0, hi = text.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (measure(text.slice(0, mid) + "…").width <= maxLabelW) lo = mid; else hi = mid - 1;
+    }
+    return text.slice(0, Math.max(1, lo)) + "…";
+  };
+  const items = info.domain.map(d => {
+    const full = String(formatValue(d));
+    const label = fit(full);
+    return { d, full, label, w: 14 + measure(label).width };
+  });
+  const title = info.title ? fit(info.title) : null;
+  const titleW = title ? measure(title, 600).width : 0;
+  if (info.position === "bottom") {
+    const x0 = title ? titleW + 10 : 0;
+    let x = x0, y = 0;
+    items.forEach(it => {
+      if (x > x0 && x + it.w > maxW) { x = x0; y += itemH; }
+      it.x = x; it.y = y;
+      x += it.w + 12;
+    });
+    const w = Math.min(maxW, Math.max(...items.map(it => it.x + it.w), titleW));
+    return { w, h: y + itemH, itemH, title, titleY: 0, items };
+  }
+  const titleH = title ? itemH + 2 : 0;
+  const perCol = Math.max(1, Math.floor((maxH - titleH) / itemH));
+  const colW = Math.max(...items.map(it => it.w)) + 12;
+  items.forEach((it, i) => { it.x = Math.floor(i / perCol) * colW; it.y = titleH + (i % perCol) * itemH; });
+  const cols = Math.ceil(items.length / perCol);
+  return { w: Math.max(titleW, cols * colW - 12), h: titleH + Math.min(items.length, perCol) * itemH,
+           itemH, title, titleY: 0, items };
+}
+
+// Draws a laid-out legend with its top left corner at (x, y) in `parent`
+// (an svg or g). `onToggle(d)`, for a clickable legend, is called when an
+// entry is clicked. Returns { refresh(hidden) }, which dims the entries
+// whose valueKey() is in the Set `hidden`.
+function drawLegendBox(parent, x, y, layout, info, theme, onToggle) {
   const fg = theme.fg || "#333";
   const font = theme.font || "system-ui";
-  const itemH = 16;
-  const titleH = label ? 14 : 0;
-
-  const g = svg.append("g")
+  const size = (theme.font_size || 12) * 0.85;
+  const g = parent.append("g")
     .attr("class", "glyph-legend")
-    .attr("transform", `translate(${W - 90}, ${Math.max(8, topPad - 30)})`);
-
-  if (label) {
+    .attr("data-position", info.position)
+    .attr("transform", `translate(${x}, ${y})`);
+  const baseline = (layout.itemH - 3) * 0.78;
+  if (layout.title) {
     g.append("text")
       .attr("class", "legend-title")
-      .attr("x", 0).attr("y", 9)
-      .attr("font-family", font)
-      .attr("font-size", 10)
-      .attr("font-weight", 600)
+      .attr("x", 0).attr("y", layout.titleY + baseline)
+      .attr("font-family", font).attr("font-size", size).attr("font-weight", 600)
       .attr("fill", fg)
-      .text(label);
+      .text(layout.title);
+    if (layout.title !== info.title) g.select(".legend-title").append("title").text(info.title);
   }
-
-  const active = new Set(domain);
-
   const items = g.selectAll("g.legend-item")
-    .data(domain)
+    .data(layout.items)
     .join("g")
     .attr("class", "legend-item")
-    .attr("transform", (d, i) => `translate(0, ${titleH + i * itemH})`)
-    .style("cursor", "pointer");
-
+    .attr("transform", it => `translate(${it.x}, ${it.y})`)
+    .style("cursor", onToggle ? "pointer" : null);
   items.append("rect")
+    .attr("y", (layout.itemH - 3 - 10) / 2)
     .attr("width", 10).attr("height", 10)
-    .attr("fill", d => colorScale(d));
-
+    .attr("fill", it => info.scale(it.d));
   items.append("text")
-    .attr("x", 14).attr("y", 9)
-    .attr("font-family", font)
-    .attr("font-size", 10)
+    .attr("x", 14).attr("y", baseline)
+    .attr("font-family", font).attr("font-size", size)
     .attr("fill", fg)
-    .text(d => formatValue(d));
-
-  items.on("click", function(event, d) {
-    if (active.has(d)) active.delete(d); else active.add(d);
-    apply();
+    .text(it => it.label);
+  items.filter(it => it.label !== it.full).append("title").text(it => it.full);
+  // Entries (and their swatch and label) carry their domain value, as clicks
+  // and tests look them up by it.
+  items.each(function(it) {
+    this.__data__ = it.d;
+    d3.select(this).selectAll("rect, text").each(function() { this.__data__ = it.d; });
   });
+  if (onToggle) items.on("click", (event, d) => onToggle(d));
+  return {
+    node: g.node(),
+    refresh(hidden) { items.style("opacity", d => hidden.has(valueKey(d)) ? 0.35 : 1); }
+  };
+}
 
-  function apply() {
-    items.style("opacity", d => active.has(d) ? 1 : 0.35);
-    if (view) view.legend = active.size === domain.length ? null : domain.filter(d => !active.has(d)).map(valueKey);
+// Filtering by legend entry, for selection(type = "legend"): hiding an entry
+// fades its marks, and the rows still shown are the plot's selection
+// (`report`); with every entry shown there is none. `view.legend` records
+// the hidden entries for a redraw (#57). Returns { toggle(d),
+// setHidden(keys, reportRows), restore(keys), hidden(), onChange }, keys
+// being valueKey()s; `reportRows`, if given, reports instead of `report`.
+function legendFilter(colorScale, markRegistry, report, view) {
+  const domain = colorScale.domain();
+  const active = new Set(domain);
+  const api = { onChange: null };
 
-    // Filter marks by each datum's value of its mark's colour field.
+  function apply(send) {
+    const hidden = api.hidden();
+    if (view) view.legend = hidden.size ? [...hidden] : null;
     markRegistry.forEach(entry => {
       entry.selection.attr("opacity", function(datum) {
         const key = legendKeyForDatum(datum, colorScale, entry.mark?.encoding?.color?.field);
@@ -2455,9 +2612,9 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
         return active.has(key) ? entry.baseOpacity : Math.min(entry.baseOpacity, 0.08);
       });
     });
-
+    if (api.onChange) api.onChange(hidden);
     if (active.size === domain.length) {
-      report(null);
+      send(null);
       return;
     }
     const rows = new Set();
@@ -2467,16 +2624,21 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
         if (key !== undefined && active.has(key)) plotRowsOfDatum(entry, datum, i).forEach(r => rows.add(r));
       });
     });
-    report(rows);
+    send(rows);
   }
 
-  return {
-    restore(hidden) {
-      const keys = new Set(hidden);
-      domain.forEach(d => { if (keys.has(valueKey(d))) active.delete(d); });
-      apply();
-    }
+  api.hidden = () => new Set(domain.filter(d => !active.has(d)).map(valueKey));
+  api.toggle = d => {
+    if (active.has(d)) active.delete(d); else active.add(d);
+    apply(report);
   };
+  api.setHidden = (keys, reportRows) => {
+    const hide = new Set(keys);
+    domain.forEach(d => { if (hide.has(valueKey(d))) active.delete(d); else active.add(d); });
+    apply(reportRows || report);
+  };
+  api.restore = keys => api.setHidden(keys);
+  return api;
 }
 
 // The legend entry a datum belongs to: the colour domain entry equal to the

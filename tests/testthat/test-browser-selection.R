@@ -5,28 +5,6 @@
 # test-browser-shiny.R runs a real one. Expected rows are computed here, in R,
 # from the data.
 
-# Records what each widget reports, under the id of the div it was saved in
-# (see save_widgets() in helper-browser.R).
-watch_selections <- function(s) {
-  js(s, "window.__selections = {};
-    document.querySelectorAll('body > div[id]').forEach(div => {
-      const seen = window.__selections[div.id] = [];
-      div.querySelector('.html-widget').addEventListener('glyph-selection', e => seen.push(e.detail));
-    }); true")
-}
-
-# Every value the widget in div `id` has reported, as the server would get it.
-reported <- function(s, id) {
-  lapply(js(s, sprintf("window.__selections['%s']", id)), selection_from_json)
-}
-
-# The value the server would hold now: the last one reported.
-current <- function(s, id) {
-  values <- reported(s, id)
-  if (length(values) == 0) return(NULL)
-  values[[length(values)]]
-}
-
 # Rows 2 and 3 have a missing position, so the marks drop them.
 gaps <- data.frame(
   a = c(1.3, NA, 2.5, 3.1, 4.7, 2.2, 3.8),

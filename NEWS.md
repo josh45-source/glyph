@@ -25,6 +25,20 @@
 
 ## Bug fixes
 
+* A colour mapping draws a legend (#73). glyph drew one only with
+  `selection(type = "legend")`, so `mark_point(color = factor(cyl))` showed
+  colours with no key. The legend is titled with the colour scale's label
+  (the mapping, or `set_scale("color", label =)`), lists the colours in
+  factor level order, and uses the palette from `scale_color()`. The plot
+  area makes room for it, so it never overlaps the plot, titles or caption:
+  on the right, entries stack in as many columns as they need; long labels
+  are cut short with an ellipsis and shown in full on hover. A facet grid
+  has one legend for all its panels, a `compose()` panel its own, and an
+  `inset()` none. `theme_tokens(legend =)` puts it on the `"right"` (the
+  default) or at the `"bottom"`, or turns it off with `"none"`. With
+  `selection(type = "legend")` a click on an entry filters by it, in every
+  panel of a facet grid; a plain legend isn't clickable.
+
 * Resizing a plot keeps what is selected (#57). A window resize, a sidebar
   toggle or a tab or card that changes size redraws the plot, which cleared
   a brushed selection and sent `NULL` to `input$<id>_selected` in Shiny. Now
