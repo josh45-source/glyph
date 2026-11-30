@@ -26,6 +26,7 @@ theme_tokens(
   border = NULL,
   padding = NULL,
   title_size = NULL,
+  legend = NULL,
   strip_size = NULL,
   strip_weight = NULL,
   strip_fg = NULL,
@@ -85,6 +86,22 @@ theme_tokens(
 
   Title font size multiplier (relative to font_size)
 
+- legend:
+
+  Where the colour legend goes: `"right"` (the default), `"bottom"`, or
+  `"none"` for no legend. A plot that maps colour draws one, titled with
+  the colour scale's label (the mapping, or
+  `set_scale("color", label =)`), with an entry for each colour in
+  factor level order. The plot area makes room for it: on the right,
+  entries stack in as many columns as they need; at the bottom, they
+  flow in rows under the x axis. Long labels are cut short with an
+  ellipsis and shown in full on hover. A facet grid has one legend for
+  all its panels; an
+  [`inset()`](https://josh45-source.github.io/glyph/reference/inset.md)
+  plot, too small for one, has none. With `selection(type = "legend")`,
+  clicking an entry filters by it, and the legend is drawn (on the
+  right) even with `"none"`.
+
 - strip_size:
 
   Font size of facet strip labels in px. Follows `font_size` (at 0.9 of
@@ -129,6 +146,13 @@ glyph(mtcars, x = wt, y = mpg) |>
 glyph(mtcars, x = wt, y = mpg) |>
   mark_point() |>
   theme_tokens(font = "IBM Plex Sans", bg = "#fafafa", grid = "y")
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# The colour legend under the plot, or none at all.
+p <- glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl))
+p |> theme_tokens(legend = "bottom")
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+p |> theme_tokens(legend = "none")
 #> <glyph_spec: 32 x 11, 1 mark(s)>
 
 # Facet strips: larger, normal-weight labels on a pale blue strip.

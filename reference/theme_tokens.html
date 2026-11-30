@@ -76,6 +76,7 @@ with <code><a href="titles.html">titles()</a></code>, whichever is called first.
 <span>  border <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  padding <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  title_size <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  legend <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  strip_size <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  strip_weight <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  strip_fg <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -137,6 +138,20 @@ caption at the bottom.</p></dd>
 <dd><p>Title font size multiplier (relative to font_size)</p></dd>
 
 
+<dt id="arg-legend">legend<a class="anchor" aria-label="anchor" href="#arg-legend"></a></dt>
+<dd><p>Where the colour legend goes: <code>"right"</code> (the default),
+<code>"bottom"</code>, or <code>"none"</code> for no legend. A plot that maps colour draws
+one, titled with the colour scale's label (the mapping, or
+<code>set_scale("color", label =)</code>), with an entry for each colour in factor
+level order. The plot area makes room for it: on the right, entries
+stack in as many columns as they need; at the bottom, they flow in rows
+under the x axis. Long labels are cut short with an ellipsis and shown
+in full on hover. A facet grid has one legend for all its panels; an
+<code><a href="inset.html">inset()</a></code> plot, too small for one, has none. With
+<code>selection(type = "legend")</code>, clicking an entry filters by it, and the
+legend is drawn (on the right) even with <code>"none"</code>.</p></dd>
+
+
 <dt id="arg-strip-size">strip_size<a class="anchor" aria-label="anchor" href="#arg-strip-size"></a></dt>
 <dd><p>Font size of facet strip labels in px. Follows
 <code>font_size</code> (at 0.9 of it) unless set.</p></dd>
@@ -182,6 +197,13 @@ Follows <code>bg</code> (a shade towards <code>fg</code>) unless set.</p></dd>
 <span class="r-in"><span><span class="fu"><a href="glyph.html">glyph</a></span><span class="op">(</span><span class="va">mtcars</span>, x <span class="op">=</span> <span class="va">wt</span>, y <span class="op">=</span> <span class="va">mpg</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="mark_point.html">mark_point</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
 <span class="r-in"><span>  <span class="fu">theme_tokens</span><span class="op">(</span>font <span class="op">=</span> <span class="st">"IBM Plex Sans"</span>, bg <span class="op">=</span> <span class="st">"#fafafa"</span>, grid <span class="op">=</span> <span class="st">"y"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;glyph_spec: 32 x 11, 1 mark(s)&gt;</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># The colour legend under the plot, or none at all.</span></span></span>
+<span class="r-in"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu"><a href="glyph.html">glyph</a></span><span class="op">(</span><span class="va">mtcars</span>, x <span class="op">=</span> <span class="va">wt</span>, y <span class="op">=</span> <span class="va">mpg</span><span class="op">)</span> <span class="op">|&gt;</span> <span class="fu"><a href="mark_point.html">mark_point</a></span><span class="op">(</span>color <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">factor</a></span><span class="op">(</span><span class="va">cyl</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">p</span> <span class="op">|&gt;</span> <span class="fu">theme_tokens</span><span class="op">(</span>legend <span class="op">=</span> <span class="st">"bottom"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;glyph_spec: 32 x 11, 1 mark(s)&gt;</span>
+<span class="r-in"><span><span class="va">p</span> <span class="op">|&gt;</span> <span class="fu">theme_tokens</span><span class="op">(</span>legend <span class="op">=</span> <span class="st">"none"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> &lt;glyph_spec: 32 x 11, 1 mark(s)&gt;</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># Facet strips: larger, normal-weight labels on a pale blue strip.</span></span></span>
