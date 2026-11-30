@@ -561,3 +561,117 @@ test_that("facet strips sit on top and on the right, with outer axes only (#46)"
   expect_identical(unlist(style), c("14px", "400", "rgb(224, 224, 224)", "rgb(42, 42, 74)"))
   expect_length(page_errors(s), 0)
 })
+
+test_that("free scales in a grid are shared along each row or column, as in facet_grid() (#64)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  grid <- function(free) render(p |> facet(rows = cyl, cols = gear, free_scales = free))
+  # Dates on x: column u runs Jan-Nov 2020, column v Apr 2020-May 2021.
+  dated <- data.frame(
+    date = as.Date("2020-01-01") + c(0:9, 100:109, 300:309, 500:509),
+    g = rep(c("a", "b"), each = 20),
+    h = rep(c("u", "v", "u", "v"), each = 10),
+    y = c(1:10, 101:110, 21:30, 1001:1010)
+  )
+  s <- open_page(save_widgets(list(
+    none = grid("none"), y = grid("y"), x = grid("x"), both = grid("both"),
+    set = render(p |> set_scale("y", domain = c(0, 50)) |> facet(rows = cyl, cols = gear, free_scales = "both")),
+    dates = render(glyph(dated, x = date, y = y) |> mark_line() |> facet(rows = g, cols = h, free_scales = "x")),
+    stacked = render(p |> facet(rows = cyl, free_scales = "both")),
+    wrapped = render(p |> facet(cols = cyl, free_scales = "both"))
+  )), width = 700, height = 3500)
+
+  # One row per panel, in reading order: its x and y domains (dates in ms)
+  # and whether it labels its x and y ticks.
+  panels <- function(id) {
+    d <- js(s, sprintf("[...document.querySelectorAll('#%s .glyph-facet-panel')].map(p => {
+      const sc = p.__glyphScales;
+      const labelled = a => [...p.querySelectorAll('.axis-' + a + ' .tick text')].some(t => t.textContent !== '');
+      return [...sc.x.domain().map(Number), ...sc.y.domain().map(Number), labelled('x'), labelled('y')];
+    })", id))
+    m <- do.call(rbind, lapply(d, unlist))
+    colnames(m) <- c("x0", "x1", "y0", "y1", "xl", "yl")
+    m
+  }
+  ax <- function(axis) paste0(axis, 0:1)
+  # Panels in the same group share one domain on `axis`, and each group has
+  # its own.
+  expect_per <- function(m, axis, by) {
+    expect_identical(nrow(unique(cbind(by, m[, ax(axis)]))), length(unique(by)))
+    expect_identical(nrow(unique(m[, ax(axis), drop = FALSE])), length(unique(by)))
+  }
+  # The domain of the panels keyed `k` spans values[[k]].
+  expect_spans <- function(m, axis, key, values) {
+    for (k in names(values)) {
+      d <- m[match(k, key), ax(axis)]
+      expect_true(d[[1]] <= min(values[[k]]) && d[[2]] >= max(values[[k]]), label = paste(axis, "domain of", k))
+    }
+  }
+  # The issue's grid: rows cyl 4, 6, 8; columns gear 3, 4, 5. cyl 8 has no
+  # gear 4, so panel 8 is empty.
+  row <- rep(1:3, each = 3)
+  col <- rep(1:3, 3)
+  cyl <- c(4, 6, 8)[row]
+  gear <- c(3, 4, 5)[col]
+  by_cyl <- split(mtcars$mpg, mtcars$cyl)
+  by_gear <- split(mtcars$wt, mtcars$gear)
+  left <- col == 1
+  bottom <- row == 3
+
+  none <- panels("none")
+  expect_per(none, "x", rep(1, 9))
+  expect_per(none, "y", rep(1, 9))
+
+  # "y": one y domain per row, spanning that row's data and narrower than
+  # the shared one; x shared. y tick labels on the left column only.
+  y <- panels("y")
+  expect_per(y, "y", row)
+  expect_spans(y, "y", cyl, by_cyl)
+  expect_true(all(y[, "y1"] - y[, "y0"] < none[1, "y1"] - none[1, "y0"]))
+  expect_equal(y[, ax("x")], none[, ax("x")])
+  expect_identical(as.logical(y[, "yl"]), left)
+  expect_identical(as.logical(y[, "xl"]), bottom)
+  # The empty panel takes its row's domain, not 0-1.
+  expect_equal(y[8, ax("y")], y[7, ax("y")])
+
+  # "x": one x domain per column; y shared. x tick labels on the bottom row
+  # only.
+  x <- panels("x")
+  expect_per(x, "x", col)
+  expect_spans(x, "x", gear, by_gear)
+  expect_equal(x[, ax("y")], none[, ax("y")])
+  expect_identical(as.logical(x[, "xl"]), bottom)
+  expect_identical(as.logical(x[, "yl"]), left)
+  expect_equal(x[8, ax("x")], x[2, ax("x")])
+
+  # "both": the two together.
+  both <- panels("both")
+  expect_equal(both[, ax("y")], y[, ax("y")])
+  expect_equal(both[, ax("x")], x[, ax("x")])
+  expect_identical(as.logical(both[, "yl"]), left)
+  expect_identical(as.logical(both[, "xl"]), bottom)
+
+  # A domain set with set_scale() holds on every row; x is still per column.
+  set <- panels("set")
+  expect_true(all(set[, "y0"] == 0 & set[, "y1"] == 50))
+  expect_equal(set[, ax("x")], x[, ax("x")])
+
+  # Dates: one x domain per column, spanning that column's dates.
+  dates <- panels("dates")
+  expect_per(dates, "x", rep(1:2, 2))
+  expect_per(dates, "y", rep(1, 4))
+  expect_spans(dates, "x", rep(c("u", "v"), 2), split(as.numeric(dated$date) * 864e5, dated$h))
+  expect_identical(as.logical(dates[, "xl"]), c(FALSE, FALSE, TRUE, TRUE))
+
+  # One faceting variable: every panel has its own domains and labels both
+  # axes, as before.
+  for (id in c("stacked", "wrapped")) {
+    m <- panels(id)
+    expect_per(m, "x", 1:3)
+    expect_per(m, "y", 1:3)
+    expect_spans(m, "y", c(4, 6, 8), by_cyl)
+    expect_spans(m, "x", c(4, 6, 8), split(mtcars$wt, mtcars$cyl))
+    expect_true(all(m[, c("xl", "yl")] == 1))
+  }
+  expect_length(page_errors(s), 0)
+})

@@ -650,11 +650,24 @@ function wireCrossfilter(panelResults) {
 
 // ---- Facet renderer -------------------------------------------------------------
 
-function sharedAxesFromFree(free) {
-  if (free === "both") return null;
-  if (free === "x") return "y";
-  if (free === "y") return "x";
-  return "both"; // "none" (default)
+// The position domains each facet panel is drawn on, one object per panel
+// (in the order of `cells`), as computeSharedDomains() works them out. A
+// shared axis spans every panel. A free axis in a grid (rows and cols both
+// set) works as in ggplot2's facet_grid(): y is shared along each row and x
+// down each column, so an empty panel takes its row's or column's domain. A
+// free axis with one faceting variable (rows, cols or wrap) is the panel's
+// own, as in facet_wrap().
+function facetDomains(specs, cells, free, grid, rows, cols) {
+  const freeX = free === "x" || free === "both";
+  const freeY = free === "y" || free === "both";
+  const shared = !freeX && !freeY ? "both" : (!freeX ? "x" : (!freeY ? "y" : null));
+  const all = computeSharedDomains(specs, shared);
+  const along = (key, n, axis) => d3.range(n).map(k =>
+    computeSharedDomains(specs.filter((s, i) => cells[i][key] === k), axis));
+  const byRow = grid && freeY ? along("row", rows, "y") : null;
+  const byCol = grid && freeX ? along("col", cols, "x") : null;
+  return cells.map(c => Object.assign({}, all,
+    byRow ? byRow[c.row] : null, byCol ? byCol[c.col] : null));
 }
 
 // The position scales a panel's marks draw on, as renderSpecInto() builds
@@ -675,15 +688,16 @@ function positionScales(spec, forced) {
 }
 
 // The size of the widest y tick label and of the widest and tallest x tick
-// label over the given panels, measured as drawAxes() draws them.
+// label over the given panels, each on its own forced domains (`forced[i]`),
+// measured as drawAxes() draws them.
 function tickLabelSizes(container, specs, forced, theme) {
   const svg = d3.select(container).append("svg")
     .style("position", "absolute").style("visibility", "hidden")
     .attr("width", 200).attr("height", 200);
   const size = { yW: 0, xW: 0, xH: 0 };
-  for (const spec of specs) {
+  specs.forEach((spec, i) => {
     const g = svg.append("g");
-    drawAxes(g, positionScales(spec, forced), 360, 180, theme, null, { titles: false });
+    drawAxes(g, positionScales(spec, forced[i] || {}), 360, 180, theme, null, { titles: false });
     g.selectAll(".axis-y .tick text").each(function() { size.yW = Math.max(size.yW, this.getBBox().width); });
     g.selectAll(".axis-x .tick text").each(function() {
       const b = this.getBBox();
@@ -691,7 +705,7 @@ function tickLabelSizes(container, specs, forced, theme) {
       size.xH = Math.max(size.xH, b.height);
     });
     g.remove();
-  }
+  });
   svg.remove();
   return size;
 }
@@ -818,17 +832,18 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     })
   }));
 
-  const sharedAxes = sharedAxesFromFree(facets.free_scales);
-  const forceDomain = computeSharedDomains(facetSpecs, sharedAxes);
-  const sharedX = sharedAxes === "both" || sharedAxes === "x";
-  const sharedY = sharedAxes === "both" || sharedAxes === "y";
-
-  // Tick labels: y on the left column (every column when y is free), x on
-  // the lowest panel of each column (every panel when x is free).
+  // Position domains, one set per panel (see facetDomains()). Tick labels:
+  // y on the left column, x on the lowest panel of each column, except on
+  // an axis each panel sets for itself, which labels every panel.
+  const grid = !!(colsField && rowsField);
+  const free = facets.free_scales || "none";
+  const perPanelX = !grid && (free === "x" || free === "both");
+  const perPanelY = !grid && (free === "y" || free === "both");
+  const domains = facetDomains(facetSpecs, cells, free, grid, rows, cols);
   const at = new Set(cells.map(c => c.row + "," + c.col));
   cells.forEach(c => {
-    c.yLabels = !sharedY || c.col === 0;
-    c.xLabels = !sharedX || !at.has((c.row + 1) + "," + c.col);
+    c.yLabels = perPanelY || c.col === 0;
+    c.xLabels = perPanelX || !at.has((c.row + 1) + "," + c.col);
   });
   const colY = d3.range(cols).map(ci => cells.some(c => c.col === ci && c.yLabels));
   const rowX = d3.range(rows).map(ri => cells.some(c => c.row === ri && c.xLabels));
@@ -839,7 +854,11 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   const stripFont = theme.strip_size || Math.round(fontSize * 0.9);
   const stripH = Math.ceil(stripFont * 1.25 + 8);
   const gap = 6;
-  const ticks = tickLabelSizes(container, sharedY && sharedX ? facetSpecs.slice(0, 1) : facetSpecs, forceDomain, panelTheme);
+  // Panels on the same domains have the same tick labels, so one stands for
+  // all of them when every axis is shared.
+  const ticks = free === "none"
+    ? tickLabelSizes(container, facetSpecs.slice(0, 1), domains.slice(0, 1), panelTheme)
+    : tickLabelSizes(container, facetSpecs, domains, panelTheme);
   const yAxisW = Math.ceil(ticks.yW) + 12;
   const xAxisH = Math.ceil(ticks.xH) + 11;
   // Room for half an x tick label each side, so the end labels of
@@ -894,14 +913,16 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
       .style("width", `${cellW[cs.col]}px`)
       .style("height", `${cellH[cs.row]}px`);
 
-    renderSpecInto(cell.node(), facetSpecs[i], {
+    const result = renderSpecInto(cell.node(), facetSpecs[i], {
       width: cellW[cs.col],
       height: cellH[cs.row],
       pad: { top: padTop, right: padX, bottom: padB[cs.row], left: padL[cs.col] },
       axes: { x: cs.xLabels ? "labels" : "ticks", y: cs.yLabels ? "labels" : "ticks", titles: false },
-      forceDomain: forceDomain,
+      forceDomain: domains[i],
       selectionSlot: childSlot(slot, "plot")
     });
+    // The panel's scales, for tests and debugging.
+    cell.property("__glyphScales", result.scales);
   });
 
   // Strips: across the top of a column or a wrapped panel, or down the
