@@ -29,6 +29,12 @@ skip_if_no_browser <- function() {
   # Chrome can take more than chromote's default 10 seconds to start on a
   # busy CI runner.
   if (getOption("chromote.timeout", 10) < 60) options(chromote.timeout = 60)
+  # On Linux, Chrome leaves a folder such as com.google.Chrome.XXXXXX in the
+  # temp directory, which R CMD check reports as detritus. Chrome starts
+  # (with the first session) after this, with TMPDIR set to this R session's
+  # own temp folder, which R deletes when it exits. tempdir() itself is
+  # already fixed and doesn't change.
+  if (!identical(Sys.getenv("TMPDIR"), tempdir())) Sys.setenv(TMPDIR = tempdir())
 }
 
 # Saves `x` (a spec, layout or widget) to a page in a temporary folder.
