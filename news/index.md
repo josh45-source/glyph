@@ -35,6 +35,17 @@
 
 ### Bug fixes
 
+- `free_scales` in a grid facet (`rows` and `cols` both set) works as in
+  ggplot2’s `facet_grid()`
+  ([\#64](https://github.com/josh45-source/glyph/issues/64)). It freed
+  every panel on its own. Now `free_scales = "y"` gives each row one y
+  scale, shared by its panels; `"x"` gives each column one x scale; and
+  `"both"` does both. In a grid, y tick labels stay on the left column
+  and x tick labels on the bottom row, so panels keep more room, and an
+  empty panel takes its row’s and column’s scales instead of a 0-1 axis.
+  With one faceting variable (`rows` or `cols` alone, or `wrap`) each
+  panel’s free axis is still its own, as in `facet_wrap()`.
+
 - Dates and date-times are drawn where they belong
   ([\#39](https://github.com/josh45-source/glyph/issues/39)). They went
   to the browser as text, which marks couldn’t place, so every point and

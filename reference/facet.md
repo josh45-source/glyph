@@ -47,7 +47,19 @@ facet(
 
 - free_scales:
 
-  "none", "x", "y", "both"
+  Which axes may vary between panels: "none" (the default), "x", "y" or
+  "both". How they vary depends on the layout:
+
+  - In a grid (both `rows` and `cols`), as in ggplot2's `facet_grid()`,
+    a free y axis is shared along each row and a free x axis down each
+    column. With "y", every row gets its own y scale and its tick labels
+    appear on the left column only; with "x", every column gets its own
+    x scale, labelled on the bottom row only; "both" does both. An empty
+    panel uses its row's and column's scales.
+
+  - With one faceting variable (`rows` or `cols` alone, or `wrap`), as
+    in ggplot2's `facet_wrap()`, each panel's free axis is its own and
+    every panel labels it.
 
 - wrap:
 
@@ -85,6 +97,14 @@ p |> facet(rows = cyl, cols = gear)
 
 # One variable: panels wrap, with labels on top.
 p |> facet(cols = cyl, wrap = 3)
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# Free y in a grid: one y scale per row, shared by that row's panels.
+p |> facet(rows = cyl, cols = gear, free_scales = "y")
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# Free y with one variable: every panel has its own y scale.
+p |> facet(cols = cyl, free_scales = "y")
 #> <glyph_spec: 32 x 11, 1 mark(s)>
 
 # Relabel some values with a named vector. 8 keeps its own label.
