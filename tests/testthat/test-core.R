@@ -204,7 +204,8 @@ test_that("scale_color() convenience works", {
     mark_point(color = cyl) |>
     scale_color("viridis")
 
-  expect_equal(spec$scales$color$range, "viridis")
+  # Stored as d3 spells it (#52).
+  expect_equal(spec$scales$color$range, "Viridis")
 })
 
 test_that("scale_log() convenience works", {
@@ -814,4 +815,67 @@ test_that("for theme tokens other than the titles, the last call wins (#69)", {
   expect_false(later$theme$border)
   expect_identical(later$theme$font_size, 14)
   expect_identical(later$theme$bg, "#1a1a2e")
+})
+
+test_that("a colour range is a palette name or colours, checked in R (#52)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl))
+  range_of <- function(r) set_scale(p, "color", range = r)$scales$color$range
+  # Palette names, matched without regard to case, stored as d3 spells them.
+  expect_identical(range_of("set2"), "Set2")
+  expect_identical(range_of("BLUES"), "Blues")
+  expect_identical(scale_color(p, "rdbu")$scales$color$range, "RdBu")
+  for (name in unlist(color_palettes())) expect_identical(range_of(tolower(name)), name)
+  # Colours, R names or hex, become hex codes, alpha kept only when set.
+  expect_identical(unclass(range_of(c("red3", "#00aa00", "navy"))), c("#CD0000", "#00AA00", "#000080"))
+  expect_identical(unclass(range_of(c("red", "#00ff0080"))), c("#FF0000FF", "#00FF0080"))
+  # One colour still goes to the browser as an array.
+  json <- jsonlite::fromJSON(compile(scale_color(p, "steelblue"))$json, simplifyVector = FALSE)
+  expect_identical(json$scales$color$range, list("#4682B4"))
+  # Errors name what's wrong.
+  expect_error(scale_color(p, "Sett2"), 'Unknown palette or colour "Sett2"', fixed = TRUE)
+  expect_error(scale_color(p, "Sett2"), "color_palettes()", fixed = TRUE)
+  expect_error(scale_color(p, c("red", "nope")), 'Unknown colour "nope"', fixed = TRUE)
+  expect_error(scale_color(p, 3), "palette name or a vector of colours")
+  expect_error(scale_color(p, NA_character_), "palette name or a vector of colours")
+  # The palette lists.
+  pal <- color_palettes()
+  expect_named(pal, c("categorical", "sequential", "diverging"))
+  expect_true(all(c("Tableau10", "Set2", "Blues", "Viridis", "RdBu") %in% unlist(pal)))
+})
+
+test_that("compile() sends colour categories in level order, the same for every panel (#52)", {
+  domain_of <- function(spec, i = 1) unclass(compile(spec)$spec$marks[[i]]$encoding$color$domain)
+  p <- glyph(mtcars, x = wt, y = mpg)
+  expect_identical(domain_of(p |> mark_point(color = factor(cyl))), c("4", "6", "8"))
+  expect_identical(domain_of(p |> mark_point(color = factor(cyl, levels = c(8, 4, 6)))), c("8", "4", "6"))
+  # Unused levels and missing values are left out; numbers are sorted.
+  df <- data.frame(x = 1:4, y = 1:4, g = factor(c("b", NA, "a", "b"), levels = c("c", "b", "a")), n = c(3, 1, NA, 2))
+  expect_identical(domain_of(glyph(df, x = x, y = y) |> mark_point(color = g)), c("b", "a"))
+  expect_identical(domain_of(glyph(df, x = x, y = y) |> mark_point(color = n)), c(1, 2, 3))
+  expect_identical(domain_of(p |> mark_point(color = hp)), sort(unique(mtcars$hp)))
+  # A facet grid sends the whole plot's categories, so panels agree.
+  expect_identical(domain_of(p |> mark_point(color = factor(cyl)) |> facet(cols = am)), c("4", "6", "8"))
+})
+
+test_that("set_scale(format =, reverse =) are checked, and a format fits its axis (#53)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  ok <- function(spec) expect_s3_class(compile(spec), "glyph_compiled")
+  for (fmt in c(",.0f", ".1%", "$,.2f", ".2s", "~s", "+.3~f", "0>8.2f", "d")) ok(p |> set_scale("y", format = fmt))
+  expect_error(compile(p |> set_scale("y", format = "abc")), "isn't a number format d3 can read")
+  expect_error(compile(p |> set_scale("y", format = "%Y")), "looks like a date format")
+  # Any time format on a date axis.
+  econ <- data.frame(date = as.Date("2020-01-01") + 0:9, v = 1:10)
+  ok(glyph(econ, x = date, y = v) |> mark_line() |> set_scale("x", format = "%b %Y"))
+  ok(glyph(econ, x = date, y = v) |> mark_line() |> set_scale("x", format = "Week %U"))
+  # Argument types.
+  expect_error(set_scale(p, "y", format = 2), "single string")
+  expect_error(set_scale(p, "y", format = c("a", "b")), "single string")
+  expect_error(set_scale(p, "y", reverse = "yes"), "TRUE")
+  expect_error(set_scale(p, "y", reverse = NA), "TRUE")
+  # Both reach the browser, and the axis keeps its title.
+  sc <- compile(p |> set_scale("y", format = ".1f", reverse = TRUE))$spec$scales$y
+  expect_identical(sc$format, ".1f")
+  expect_true(sc$reverse)
+  expect_identical(sc$label, "mpg")
+  expect_identical(compile(p |> set_scale("y", label = "Miles"))$spec$scales$y$label, "Miles")
 })

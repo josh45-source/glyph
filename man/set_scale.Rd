@@ -32,7 +32,15 @@ here is used exactly as given, with no padding (\code{expand}) and no
 rounding (\code{nice}), so it is also how to start the value axis of a bar,
 area or histogram somewhere other than zero.}
 
-\item{range}{Explicit output range. For color: a palette name or vector.}
+\item{range}{Explicit output range. For \code{"color"}, the colours of the
+marks and the legend: a palette name (see \code{\link[=color_palettes]{color_palettes()}}; case
+doesn't matter) or a vector of colours, as R names (\code{"steelblue"}) or
+hex codes (\code{"#1b9e77"}), used in order and repeated if there are more
+categories than colours. Colour is always discrete: each category, or
+each distinct value of a numeric mapping, gets its own colour, in factor
+level order (sorted values otherwise). A sequential or diverging palette
+is sampled at that many evenly spaced colours. Continuous colour scales
+(a gradient with a colour bar) aren't supported yet.}
 
 \item{nice}{Round domain to nice values (TRUE/FALSE). A \code{domain} set
 here is never rounded.}
@@ -40,11 +48,20 @@ here is never rounded.}
 \item{zero}{Force zero in domain (TRUE/FALSE). Bar, area and histogram
 marks always include zero on their value axis unless \code{domain} is set.}
 
-\item{reverse}{Reverse the scale}
+\item{reverse}{\code{TRUE} flips a position axis (\code{"x"} or \code{"y"}): y runs
+from the top down, x from right to left. Brushing, zoom and selections
+work as usual.}
 
 \item{label}{Axis/legend label (NULL for auto from column name)}
 
-\item{format}{Format string for tick labels (e.g. "$.2f", "\%b \%Y")}
+\item{format}{Format string for the tick labels of a position axis: a
+\href{https://d3js.org/d3-format}{d3-format} specifier on a numeric axis,
+such as \code{",.0f"} (thousands separators, no decimals), \code{".1\%"}
+(percentages) or \code{"$,.2f"} (dollars), or a
+\href{https://d3js.org/d3-time-format}{d3-time-format} string on a date
+axis, such as \code{"\%Y"} or \code{"\%b \%Y"}. \code{compile()} stops with an error for
+a numeric format that d3 can't read. Tooltips still show values as R
+prints them.}
 
 \item{base}{Log base, used when \code{type = "log"} (default 10 if NULL)}
 
@@ -70,6 +87,26 @@ glyph(mtcars, x = wt, y = mpg) |>
   mark_point(color = cyl) |>
   set_scale("y", "linear", zero = TRUE, label = "Miles per gallon") |>
   set_scale("color", "ordinal", range = "Set2")
+
+# A vector of colours, in order of the factor's levels.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point(color = factor(cyl)) |>
+  scale_color(c("#1b9e77", "#d95f02", "#7570b3"))
+
+# Tick formats: a thousands separator on y, dollars on x, and a reversed
+# y axis.
+glyph(mtcars, x = hp * 100, y = disp * 10) |>
+  mark_point() |>
+  set_scale("x", format = "$,.0f") |>
+  set_scale("y", format = ",.0f", reverse = TRUE)
+
+# Years on a date axis.
+econ <- data.frame(date = seq(as.Date("1970-01-01"), by = "month", length.out = 240),
+                   rate = cumsum(rnorm(240)) / 100 + 0.05)
+glyph(econ, x = date, y = rate) |>
+  mark_line() |>
+  set_scale("x", format = "\%Y") |>
+  set_scale("y", format = ".1\%")
 
 # No padding: the axes end at the data's minimum and maximum.
 glyph(mtcars, x = wt, y = mpg) |>

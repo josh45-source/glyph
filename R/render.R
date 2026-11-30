@@ -103,6 +103,7 @@ compile.glyph_spec <- function(spec, engine = "auto",
     domain <- resolved_scales[[aes]]$domain
     if (is_temporal(domain)) resolved_scales[[aes]]$domain <- temporal_ms(domain)
   }
+  check_axis_formats(resolved_scales, resolved_marks)
   # A histogram's y axis shows counts, which no mapping names.
   is_histogram <- vapply(resolved_marks, function(m) identical(m$type, "histogram"),
                          logical(1))
@@ -390,6 +391,17 @@ resolve_mark <- function(mark, global_data, global_mappings, extra_cols = list()
   keep <- na_position_keep(work_data, encoding, position_aes, mark$id)
   if (!is.null(keep) && !all(keep)) work_data <- work_data[keep, , drop = FALSE]
 
+  # The colour categories, in factor level order (sorted values otherwise),
+  # from all the rows the mark draws, so colours follow the levels and stay
+  # the same in every facet panel (#52). Missing values are left out; dates
+  # keep the browser's order of appearance.
+  color_field <- encoding$color$field
+  if (!is.null(color_field) && !is.null(work_data) && color_field %in% names(work_data) &&
+      !is_temporal(work_data[[color_field]])) {
+    lev <- group_levels(work_data[[color_field]])
+    encoding$color$domain <- I(if (is.factor(lev)) as.character(lev) else lev[!is.na(lev)])
+  }
+
   mark_json <- list(
     type     = mark$type,
     encoding = encoding,
@@ -518,6 +530,34 @@ records_to_values <- function(records) {
 #' @noRd
 is_temporal <- function(x) inherits(x, c("Date", "POSIXt"))
 
+# Stops with an error for a tick format the axis can't use (#53): a numeric
+# axis takes a d3-format specifier, a date axis any d3 time format.
+#' @noRd
+check_axis_formats <- function(scales, marks, call = rlang::caller_env()) {
+  # d3-format's specifier: [[fill]align][sign][symbol][0][width][,][.precision][~][type]
+  d3_format <- "^(.?[<>=^])?[-+( ]?[$#]?0?[0-9]*,?(\\.[0-9]+)?~?[bcdeEfgGnoprsxX%]?$"
+  for (aes in intersect(c("x", "y"), names(scales))) {
+    fmt <- scales[[aes]]$format
+    if (is.null(fmt)) next
+    type <- NULL
+    for (m in marks) {
+      if (!is.null(m$encoding[[aes]]$type)) { type <- m$encoding[[aes]]$type; break }
+    }
+    if (identical(type, "temporal") || identical(scales[[aes]]$type, "time")) next
+    if (identical(type, "nominal") || identical(type, "ordinal")) next
+    if (!grepl(d3_format, fmt)) {
+      hint <- if (grepl("%[a-zA-Z]", fmt)) {
+        "That looks like a date format, but the {aes} axis isn't dates."
+      } else {
+        "Numeric axes take d3-format specifiers such as {.str ,.0f}, {.str .1%} or {.str $,.2f}."
+      }
+      cli::cli_abort(c("{.arg format} {.str {fmt}} isn't a number format d3 can read.",
+                       i = hint), call = call)
+    }
+  }
+  invisible()
+}
+
 #' Dates and date-times as the numbers sent to the browser
 #' @description Milliseconds since 1970-01-01 UTC. A Date is midnight UTC of
 #'   that day. A date-time is its clock time in its own time zone (the
@@ -575,6 +615,11 @@ resolve_scales <- function(scales, mappings, data) {
   # no label text.
   resolved <- scales
   for (nm in names(mappings)) {
+    # A scale set with set_scale() but no label is still titled by its
+    # mapping, so setting only a format, say, keeps the axis title.
+    if (!is.null(resolved[[nm]]) && is.null(resolved[[nm]]$label)) {
+      resolved[[nm]]$label <- mappings[[nm]]$expr
+    }
     if (is.null(resolved[[nm]])) {
       m <- mappings[[nm]]
       ev <- eval_mapping_value(m, data)

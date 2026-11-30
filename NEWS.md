@@ -25,6 +25,31 @@
 
 ## Bug fixes
 
+* `scale_color()` and `set_scale("color", range =)` set the colours of marks
+  and the legend (#52). Colours were always Tableau10. The range is a
+  palette name, matched without regard to case (the d3 schemes listed by
+  the new `color_palettes()`: categorical ones such as `"Set2"`, sequential
+  ones such as `"Blues"` or `"Viridis"`, diverging ones such as `"RdBu"`),
+  or a vector of colours, as R names or hex codes. An unknown palette or
+  colour is an error in R. Colours follow factor level order (sorted values
+  otherwise) and are the same in every facet panel; before, a panel coloured
+  categories in the order its rows came. Colour is still discrete: a numeric
+  mapping gives each distinct value its own colour. Continuous colour
+  scales aren't supported yet.
+
+* `set_scale(format =)` formats axis tick labels (#53): a d3-format
+  specifier on a numeric axis, such as `",.0f"`, `".1%"` or `"$,.2f"`, and
+  a d3 time format on a date axis, such as `"%Y"` or `"%b %Y"`. `compile()`
+  stops with an error for a numeric format d3 can't read. Tooltips still
+  show values as R prints them.
+
+* `set_scale(reverse = TRUE)` flips the x or y axis (#53). Bars, histograms
+  and boxes draw on reversed axes, and brushing, zoom, Shiny selections,
+  facets and the axis padding work as usual.
+
+* An axis set with `set_scale()` but no `label` keeps its title from the
+  mapping. Setting only a format, say, removed the axis title.
+
 * `theme_tokens(preset =)` no longer drops the title, subtitle and caption
   set with `titles()` before it (#69). `theme_tokens()` never changes them,
   whichever is called first. For every other token the last call wins: a

@@ -16,7 +16,9 @@ scale_time(spec, aesthetic = "x", ...)
 \arguments{
 \item{spec}{A glyph_spec}
 
-\item{palette}{A named palette: "viridis", "Set2", "Tableau10", "Blues", etc.}
+\item{palette}{A palette name, such as "Tableau10" (the default), "Set2",
+"Blues" or "Viridis" (see \code{\link[=color_palettes]{color_palettes()}}), or a vector of colours.
+Colour is always discrete; see \code{range} in \code{\link[=set_scale]{set_scale()}}.}
 
 \item{...}{Additional arguments passed to \code{set_scale()}}
 
