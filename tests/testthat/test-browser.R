@@ -965,3 +965,90 @@ test_that("theme_tokens(border = TRUE) draws a border around the plot area (#54)
   expect_null(plot_boxes(s, "default")[[1]]$border)
   expect_length(page_errors(s), 0)
 })
+
+test_that("a spec with an unknown mark type shows an error, not an empty plot (#55)", {
+  skip_if_no_browser()
+  # compile() rejects it, so make a valid spec and break it afterwards, as a
+  # hand-edited spec would be.
+  bad <- compile(glyph(mtcars, x = wt, y = mpg) |> mark_point() |> mark_line())
+  bad$spec$marks[[2]]$type <- "lien"
+  s <- open_page(save_widgets(list(
+    bad = render(bad),
+    good = render(glyph(mtcars, x = wt, y = mpg) |> mark_point())
+  )), ready = "!!document.querySelector('#bad pre') && !!document.querySelector('#good svg')")
+  message <- js(s, "document.querySelector('#bad pre').textContent")
+  expect_match(message, "glyph render error")
+  expect_match(message, 'unknown mark type "lien"', fixed = TRUE)
+  expect_match(message, "polygon")
+  # No half-drawn plot under the message; the other widget is unaffected.
+  expect_false(js(s, "!!document.querySelector('#bad svg')"))
+  expect_gt(js(s, "document.querySelectorAll('#good circle').length"), 0)
+})
+
+test_that("a fade transition fades in every mark (#56)", {
+  skip_if_no_browser()
+  series <- data.frame(t = 1:6, v = c(4, 6, 5, 8, 7, 9), lo = c(3, 5, 4, 7, 6, 8),
+                       hi = c(5, 7, 6, 9, 8, 10), t2 = 2:7, v2 = c(5, 4, 7, 6, 9, 8))
+  plots <- list(
+    scatter = glyph(mtcars, x = wt, y = mpg) |> mark_point() |> mark_rule(y_intercept = 20) |>
+      mark_text(label = cyl, smart_repel = FALSE),
+    polygons = glyph(shapes, x = x, y = y) |> mark_polygon(group = id),
+    stats = glyph(mtcars, x = factor(cyl), y = mpg) |> mark_violin() |> mark_boxplot(),
+    series = glyph(series, x = t, y = v) |> mark_ribbon(y_min = lo, y_max = hi) |> mark_area() |>
+      mark_line() |> mark_link(x2 = t2, y2 = v2),
+    bars = glyph(data.frame(g = c("a", "b", "c"), v = c(3, 7, 5)), x = g, y = v) |> mark_bar(),
+    histogram = glyph(mtcars, x = mpg) |> mark_histogram()
+  )
+  # Each plot twice: a fade that takes a minute, still at its start when the
+  # page is read, and a quick one, finished by then.
+  widgets <- c(
+    stats::setNames(lapply(plots, function(p) render(p |> animate(transition = "fade", duration = 60000))),
+                    paste0(names(plots), "_start")),
+    stats::setNames(lapply(plots, function(p) render(p |> animate(transition = "fade", duration = 200))),
+                    paste0(names(plots), "_end"))
+  )
+  s <- open_page(save_widgets(widgets), width = 700, height = 5200)
+  Sys.sleep(0.5)
+
+  # Every shape each mark draws, by mark: its opacity as shown (the product
+  # of its own and its ancestors' computed opacity, up to the plot) and as
+  # its opacity attributes alone set it.
+  shown <- function(id) js(s, sprintf("(() => {
+    const out = {};
+    const chain = (e, f) => { let v = 1; for (let n = e; n && !n.classList?.contains('glyph-plot'); n = n.parentNode) v *= f(n); return v; };
+    document.querySelectorAll('#%s .glyph-plot [class^=\"marks-\"], #%s .glyph-plot [class*=\" marks-\"]').forEach(m => {
+      const type = [...m.classList].find(c => c.startsWith('marks-'));
+      const shapes = m.matches('path, rect, circle, line, text, polygon') ? [m] : [...m.querySelectorAll('path, rect, circle, line, text, polygon')];
+      shapes.forEach(e => (out[type] = out[type] || []).push({
+        shown: chain(e, n => +getComputedStyle(n).opacity),
+        set: chain(e, n => n.getAttribute && n.getAttribute('opacity') !== null ? +n.getAttribute('opacity') : 1)
+      }));
+    });
+    return out;
+  })()", id, id))
+
+  expected <- list(
+    scatter = c("marks-point", "marks-rule", "marks-text"),
+    polygons = "marks-polygon",
+    stats = c("marks-violin", "marks-boxplot"),
+    series = c("marks-ribbon", "marks-area", "marks-line", "marks-link"),
+    bars = "marks-bar",
+    histogram = "marks-histogram"
+  )
+  for (nm in names(plots)) {
+    start <- shown(paste0(nm, "_start"))
+    end <- shown(paste0(nm, "_end"))
+    expect_setequal(names(start), expected[[nm]])
+    expect_setequal(names(end), expected[[nm]])
+    for (type in expected[[nm]]) {
+      # Transparent at the start (boxplot whiskers and medians, rule and link
+      # lines, text, ribbons, violins and polygons included) ...
+      expect_true(all(vapply(start[[type]], function(e) e$shown < 0.05, TRUE)),
+                  label = paste(nm, type, "starts transparent"))
+      # ... and at their own opacity at the end.
+      expect_true(all(vapply(end[[type]], function(e) abs(e$shown - e$set) < 1e-6, TRUE)),
+                  label = paste(nm, type, "ends at its opacity"))
+    }
+  }
+  expect_length(page_errors(s), 0)
+})

@@ -25,6 +25,23 @@
 
 ## Bug fixes
 
+* `theme_tokens(preset =)` no longer drops the title, subtitle and caption
+  set with `titles()` before it (#69). `theme_tokens()` never changes them,
+  whichever is called first. For every other token the last call wins: a
+  preset replaces tokens set by earlier calls, and tokens named with the
+  preset or in later calls override it. `?theme_tokens` shows this with an
+  example.
+
+* `compile()` stops with an error for a mark type the renderer doesn't
+  know, such as a typo in a hand-edited spec, naming the mark and its type
+  and listing the known types (#55). It drew nothing and gave no message. A
+  spec with such a mark that still reaches the browser shows the widget's
+  render error instead of an empty plot.
+
+* `animate(transition = "fade")` fades in every mark (#56). It faded only
+  points, bars, lines and areas; rule and link lines, boxplot whiskers and
+  medians, text, ribbons, violins and polygons appeared at once.
+
 * The y axis title no longer overlaps wide tick labels, and labels such as
   "12,500" are no longer cut off at the left edge (#50). The left margin
   fits the widest y tick label, with the title just outside it, and the x

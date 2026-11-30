@@ -61,8 +61,11 @@ file_url <- function(file) {
 # Opens a page (a file, or the URL of a running Shiny app) in a new headless
 # Chrome tab of the given size, waits until every widget on it has drawn, and
 # closes the tab when the calling test ends. Script errors are collected in
-# `window.__errors`. `timezone` sets the browser's time zone.
-open_page <- function(file, width = 800, height = 600, env = parent.frame(), timezone = NULL) {
+# `window.__errors`. `timezone` sets the browser's time zone. `ready`, if
+# given, is the JavaScript condition to wait for instead, for a page where a
+# widget draws no svg (one showing a render error).
+open_page <- function(file, width = 800, height = 600, env = parent.frame(), timezone = NULL,
+                      ready = NULL) {
   s <- chromote::ChromoteSession$new(width = width, height = height)
   withr::defer(s$close(), envir = env)
   # The browser's time zone, such as "America/Los_Angeles".
@@ -73,7 +76,7 @@ open_page <- function(file, width = 800, height = 600, env = parent.frame(), tim
   loaded <- s$Page$loadEventFired(wait_ = FALSE)
   s$Page$navigate(if (grepl("^https?://", file)) file else file_url(file), wait_ = FALSE)
   s$wait_for(loaded)
-  wait_until(s, "[...document.querySelectorAll('.html-widget')].every(w => w.querySelector('svg'))")
+  wait_until(s, ready %||% "[...document.querySelectorAll('.html-widget')].every(w => w.querySelector('svg'))")
   # Let entrance animations and transitions finish.
   Sys.sleep(1)
   s

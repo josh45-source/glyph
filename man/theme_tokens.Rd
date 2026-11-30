@@ -67,12 +67,28 @@ Follows \code{bg} (a shade towards \code{fg}) unless set.}
 Modified glyph_spec
 }
 \description{
-Set theme tokens
+Sets the plot's design tokens: fonts, colours, grid, border,
+padding and facet strips.
+
+Calls combine in order, and for each token the last call wins. A
+\code{preset} sets every token, so it replaces tokens set by earlier calls;
+tokens named in the same call as the preset, or in later calls, override
+it. \code{theme_tokens()} never changes the title, subtitle or caption set
+with \code{\link[=titles]{titles()}}, whichever is called first.
 }
 \examples{
 glyph(mtcars, x = wt, y = mpg) |>
   mark_point() |>
   theme_tokens(preset = "dark")
+
+# The last call wins: a dark preset with a border, then a larger font.
+# The preset keeps the titles set before it.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point() |>
+  titles(title = "Motor Trend Cars", caption = "Source: mtcars") |>
+  theme_tokens(border = TRUE) |>         # replaced by the preset below
+  theme_tokens(preset = "dark", border = TRUE) |>
+  theme_tokens(font_size = 14)
 
 glyph(mtcars, x = wt, y = mpg) |>
   mark_point() |>

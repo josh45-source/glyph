@@ -765,3 +765,53 @@ test_that("NA-dropping and a computed facet expression combine correctly", {
   expect_equal(length(mark_values), nrow(df) - 1)
   expect_true(all(vapply(mark_values, function(r) facet_field %in% names(r), logical(1))))
 })
+
+test_that("compile() names an unknown mark type and lists the known ones (#55)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point() |> mark_line()
+  bad <- p
+  bad$marks[[2]]$type <- "lien"
+  expect_error(compile(bad), 'Mark 2 has type "lien"', fixed = TRUE)
+  expect_error(compile(bad), "Known types:.*point.*polygon")
+  expect_error(render(bad), 'Mark 2 has type "lien"', fixed = TRUE)
+  # A mark with no type, and unknown types in an inset or a compose() panel.
+  none <- p
+  none$marks[[1]]$type <- NULL
+  expect_error(compile(none), "Mark 1 has no type", fixed = TRUE)
+  expect_error(compile(p |> inset(bad)), 'Mark 2 has type "lien"', fixed = TRUE)
+  err <- expect_error(compile(compose(p, bad)), 'Mark 2 has type "lien"', fixed = TRUE)
+  expect_identical(as.character(conditionCall(err)[[1]]), "compile")
+  # Every mark the package makes compiles.
+  expect_s3_class(compile(p), "glyph_compiled")
+})
+
+test_that("theme_tokens() keeps the titles, in either order (#69)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  set <- list(title = "Motor Trend Cars", subtitle = "Weight vs fuel efficiency", caption = "Source: mtcars")
+  tt <- function(x) titles(x, title = set$title, subtitle = set$subtitle, caption = set$caption)
+  kept <- function(spec) compile(spec)$spec$theme[c("title", "subtitle", "caption")]
+  for (preset in c("light", "dark", "minimal", "publication", "presentation")) {
+    expect_identical(kept(p |> tt() |> theme_tokens(preset = preset)), set)
+    expect_identical(kept(p |> theme_tokens(preset = preset) |> tt()), set)
+  }
+  # Through several calls, with other tokens too.
+  many <- p |> tt() |> theme_tokens(preset = "dark") |> theme_tokens(font_size = 14) |>
+    theme_tokens(preset = "publication", grid = TRUE)
+  expect_identical(kept(many), set)
+  # A preset changes no title that wasn't set.
+  expect_null(compile(p |> theme_tokens(preset = "dark"))$spec$theme$title)
+})
+
+test_that("for theme tokens other than the titles, the last call wins (#69)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  # A later preset replaces tokens set before it ...
+  expect_false((p |> theme_tokens(border = TRUE) |> theme_tokens(preset = "dark"))$theme$border)
+  # ... tokens in the same call as the preset override it ...
+  same <- p |> theme_tokens(preset = "dark", border = TRUE)
+  expect_true(same$theme$border)
+  expect_identical(same$theme$bg, "#1a1a2e")
+  # ... and later calls override both.
+  later <- same |> theme_tokens(font_size = 14) |> theme_tokens(border = FALSE)
+  expect_false(later$theme$border)
+  expect_identical(later$theme$font_size, 14)
+  expect_identical(later$theme$bg, "#1a1a2e")
+})
