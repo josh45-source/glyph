@@ -1,6 +1,15 @@
 # Set theme tokens
 
-Set theme tokens
+Sets the plot's design tokens: fonts, colours, grid, border, padding and
+facet strips.
+
+Calls combine in order, and for each token the last call wins. A
+`preset` sets every token, so it replaces tokens set by earlier calls;
+tokens named in the same call as the preset, or in later calls, override
+it. `theme_tokens()` never changes the title, subtitle or caption set
+with
+[`titles()`](https://josh45-source.github.io/glyph/reference/titles.md),
+whichever is called first.
 
 ## Usage
 
@@ -105,6 +114,16 @@ Modified glyph_spec
 glyph(mtcars, x = wt, y = mpg) |>
   mark_point() |>
   theme_tokens(preset = "dark")
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# The last call wins: a dark preset with a border, then a larger font.
+# The preset keeps the titles set before it.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point() |>
+  titles(title = "Motor Trend Cars", caption = "Source: mtcars") |>
+  theme_tokens(border = TRUE) |>         # replaced by the preset below
+  theme_tokens(preset = "dark", border = TRUE) |>
+  theme_tokens(font_size = 14)
 #> <glyph_spec: 32 x 11, 1 mark(s)>
 
 glyph(mtcars, x = wt, y = mpg) |>

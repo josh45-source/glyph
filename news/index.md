@@ -35,6 +35,32 @@
 
 ### Bug fixes
 
+- `theme_tokens(preset =)` no longer drops the title, subtitle and
+  caption set with
+  [`titles()`](https://josh45-source.github.io/glyph/reference/titles.md)
+  before it ([\#69](https://github.com/josh45-source/glyph/issues/69)).
+  [`theme_tokens()`](https://josh45-source.github.io/glyph/reference/theme_tokens.md)
+  never changes them, whichever is called first. For every other token
+  the last call wins: a preset replaces tokens set by earlier calls, and
+  tokens named with the preset or in later calls override it.
+  [`?theme_tokens`](https://josh45-source.github.io/glyph/reference/theme_tokens.md)
+  shows this with an example.
+
+- [`compile()`](https://josh45-source.github.io/glyph/reference/compile.md)
+  stops with an error for a mark type the renderer doesn’t know, such as
+  a typo in a hand-edited spec, naming the mark and its type and listing
+  the known types
+  ([\#55](https://github.com/josh45-source/glyph/issues/55)). It drew
+  nothing and gave no message. A spec with such a mark that still
+  reaches the browser shows the widget’s render error instead of an
+  empty plot.
+
+- `animate(transition = "fade")` fades in every mark
+  ([\#56](https://github.com/josh45-source/glyph/issues/56)). It faded
+  only points, bars, lines and areas; rule and link lines, boxplot
+  whiskers and medians, text, ribbons, violins and polygons appeared at
+  once.
+
 - The y axis title no longer overlaps wide tick labels, and labels such
   as “12,500” are no longer cut off at the left edge
   ([\#50](https://github.com/josh45-source/glyph/issues/50)). The left
