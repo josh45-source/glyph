@@ -1,167 +1,80 @@
-# glyph (development version)
+# glyph 0.3.0
+
+## Breaking changes
+
+These change how existing code draws.
+
+* Facet strips show only the value, such as "4" instead of "cyl = 4" (#46).
+  For other labels, use `facet(labeller =)`, for example
+  `facet(cols = cyl, labeller = c("4" = "4 cylinders"))` or
+  `labeller = function(x) paste("cyl =", x)`.
+* Plots have padding around the data, so points at the minimum and maximum
+  are no longer drawn on the axis lines (#66). Number and date axes reach 5%
+  of the data's range past each end, as in ggplot2. Bars, areas and
+  histograms still start at zero. `set_scale(expand = 0)` turns it off.
+* A domain set with `set_scale(domain =)` is used exactly as given (#66). It
+  is no longer rounded, so `domain = c(10, 35)` stays 10 to 35 instead of
+  becoming 10 to 36.
+* A colour mapping draws a legend by default (#73). Before, a legend
+  appeared only with `selection(type = "legend")`. Use
+  `theme_tokens(legend = "bottom")` to move it, or `"none"` to turn it off.
+* Colours follow factor level order (sorted values otherwise), the same in
+  every facet panel, and `scale_color()` palettes are now used (#52). Before,
+  every plot used Tableau10 in the order the data came, so a category could
+  get a different colour.
+* `free_scales` in a facet grid (`rows` and `cols` both set) shares each
+  row's y scale and each column's x scale, as in ggplot2's `facet_grid()`
+  (#64). Before, every panel was free on its own. With one faceting
+  variable, each panel is still free on its own.
+* An unknown mark type is an error in `compile()`, naming the mark and its
+  type (#55). It used to draw nothing.
+* Scale calls for the same aesthetic add up (#75). `set_scale()`,
+  `scale_color()`, `scale_log()` and `scale_time()` change only the options
+  they are given; before, each call reset the others to their defaults.
+  Give an option as `NULL` to drop it.
 
 ## New features
 
-* Facet strips work as in ggplot2's `facet_grid()` (#46). With `rows` and
-  `cols`, column labels go in a strip across the top and row labels in a
-  rotated strip down the right side. With `rows` alone, panels stack in one
-  column labelled on the right. With `cols` alone, or `wrap`, each panel has
-  a strip on top. A strip shows the value alone ("4", not "cyl = 4").
-* Faceted plots use more of their space (#46). A shared axis is drawn once,
-  on the outer panels, with its title once for the whole grid; panels sit
-  closer together; and the grid fills the widget instead of overflowing it.
-  In a 600 x 400 grid of `facet(rows = cyl, cols = gear)` each panel's plot
-  area grows from 109 x 25 to 160 x 98 px. Without `wrap`, panels wrap into
-  the number of columns that fits the widget best. Short axes, as on small
-  panels, get fewer ticks so their labels don't overlap.
-* `facet()` has a `labeller` argument, similar to `ggplot2::labeller()`
-  (#46): a named vector such as `c("4" = "Four cylinders")`, a function, or
-  a list of those per faceting variable. Values a labeller doesn't name keep
-  their own label.
-* `theme_tokens()` sets the facet strips' font size, font weight, text
-  colour and background with `strip_size`, `strip_weight`, `strip_fg` and
-  `strip_bg` (#46). Every preset sets them, and unless set they follow
-  `font_size`, `fg` and `bg`.
+* Facet grids look like ggplot2's `facet_grid()` (#46): column labels in a
+  strip on top, row labels in a strip on the right, shared axes drawn once on
+  the outer panels, and panels closer together.
+* `facet()` has a `labeller` argument (#46): a named vector, a function, or a
+  list of those per faceting variable.
+* `theme_tokens()` has `strip_size`, `strip_weight`, `strip_fg` and
+  `strip_bg` for facet strips (#46), and `legend` for where the colour legend
+  goes (#73).
+* `set_scale(expand =)` sets the padding around the data (#66).
+* `color_palettes()` lists the palette names `scale_color()` accepts (#52).
 
 ## Bug fixes
 
-* Scale calls for the same aesthetic add up instead of replacing each other
-  (#75). `set_scale()`, `scale_color()`, `scale_log()` and `scale_time()`
-  change only the options they are given and keep the rest, so
-  `scale_color("Set2")` after `set_scale("color", label = "Cylinders")` keeps
-  the label, and `set_scale("y", reverse = TRUE)` followed by
-  `set_scale("y", label = "mpg")` keeps the axis reversed. For an option
-  given again, the last call wins; giving it as `NULL` drops it.
-
-* A colour mapping draws a legend (#73). glyph drew one only with
-  `selection(type = "legend")`, so `mark_point(color = factor(cyl))` showed
-  colours with no key. The legend is titled with the colour scale's label
-  (the mapping, or `set_scale("color", label =)`), lists the colours in
-  factor level order, and uses the palette from `scale_color()`. The plot
-  area makes room for it, so it never overlaps the plot, titles or caption:
-  on the right, entries stack in as many columns as they need; long labels
-  are cut short with an ellipsis and shown in full on hover. A facet grid
-  has one legend for all its panels, a `compose()` panel its own, and an
-  `inset()` none. `theme_tokens(legend =)` puts it on the `"right"` (the
-  default) or at the `"bottom"`, or turns it off with `"none"`. With
-  `selection(type = "legend")` a click on an entry filters by it, in every
-  panel of a facet grid; a plain legend isn't clickable.
-
-* Resizing a plot keeps what is selected (#57). A window resize, a sidebar
-  toggle or a tab or card that changes size redraws the plot, which cleared
-  a brushed selection and sent `NULL` to `input$<id>_selected` in Shiny. Now
-  the brush is redrawn over the same data range, clicked marks stay
-  selected, legend filtering stays on, and linked `compose()` panels keep
-  their highlight, in single plots, `facet()` grids and `compose()` layouts,
-  in Shiny, R Markdown and the Viewer. The server isn't sent anything
-  because of a resize. A new plot from the server still starts with nothing
-  selected.
-
 * `scale_color()` and `set_scale("color", range =)` set the colours of marks
-  and the legend (#52). Colours were always Tableau10. The range is a
-  palette name, matched without regard to case (the d3 schemes listed by
-  the new `color_palettes()`: categorical ones such as `"Set2"`, sequential
-  ones such as `"Blues"` or `"Viridis"`, diverging ones such as `"RdBu"`),
-  or a vector of colours, as R names or hex codes. An unknown palette or
-  colour is an error in R. Colours follow factor level order (sorted values
-  otherwise) and are the same in every facet panel; before, a panel coloured
-  categories in the order its rows came. Colour is still discrete: a numeric
-  mapping gives each distinct value its own colour. Continuous colour
+  and the legend: a palette name or a vector of colours (#52). An unknown
+  palette or colour is an error. Colour is still discrete; continuous colour
   scales aren't supported yet.
-
-* `set_scale(format =)` formats axis tick labels (#53): a d3-format
-  specifier on a numeric axis, such as `",.0f"`, `".1%"` or `"$,.2f"`, and
-  a d3 time format on a date axis, such as `"%Y"` or `"%b %Y"`. `compile()`
-  stops with an error for a numeric format d3 can't read. Tooltips still
-  show values as R prints them.
-
-* `set_scale(reverse = TRUE)` flips the x or y axis (#53). Bars, histograms
-  and boxes draw on reversed axes, and brushing, zoom, Shiny selections,
-  facets and the axis padding work as usual.
-
-* An axis set with `set_scale()` but no `label` keeps its title from the
-  mapping. Setting only a format, say, removed the axis title.
-
-* `theme_tokens(preset =)` no longer drops the title, subtitle and caption
-  set with `titles()` before it (#69). `theme_tokens()` never changes them,
-  whichever is called first. For every other token the last call wins: a
-  preset replaces tokens set by earlier calls, and tokens named with the
-  preset or in later calls override it. `?theme_tokens` shows this with an
-  example.
-
-* `compile()` stops with an error for a mark type the renderer doesn't
-  know, such as a typo in a hand-edited spec, naming the mark and its type
-  and listing the known types (#55). It drew nothing and gave no message. A
-  spec with such a mark that still reaches the browser shows the widget's
-  render error instead of an empty plot.
-
-* `animate(transition = "fade")` fades in every mark (#56). It faded only
-  points, bars, lines and areas; rule and link lines, boxplot whiskers and
-  medians, text, ribbons, violins and polygons appeared at once.
-
-* The y axis title no longer overlaps wide tick labels, and labels such as
-  "12,500" are no longer cut off at the left edge (#50). The left margin
-  fits the widest y tick label, with the title just outside it, and the x
-  title sits just below the x tick labels. This holds for presets with
-  larger text, such as `presentation`. `theme_tokens(padding =)` is now the
-  least room on each side rather than a fixed margin.
-
-* `titles(subtitle =, caption =)` are drawn (#51). The subtitle goes under
-  the title and the caption at the bottom right, under the plot area's
-  right edge, both smaller than the title. The plot area shrinks to make
-  room for them. A facet grid has them once, around the whole grid.
-
-* `theme_tokens(border = TRUE)` draws a border around the plot area, in the
-  theme's text colour, so it suits the dark preset too (#54). The
-  `publication` preset sets it. In a facet grid each panel gets one.
-
-* Plots have padding around the data, so points at the data's minimum and
-  maximum are no longer drawn on the axis lines and cut in half (#66). This
-  was most visible in small facet panels. As in ggplot2, a quantitative or
-  date axis reaches 5% of the data's range past each end before it is
-  rounded to nice values (in log space on a log scale). Bars, areas and
-  histograms still start flush at zero, and facet and `compose()` panels
-  that share an axis still line up. `set_scale(expand =)` sets the amount:
-  `set_scale("y", expand = 0)` turns it off for that axis. A domain set with
-  `set_scale(domain =)` is now used exactly as given: it is neither padded
-  nor rounded, so `domain = c(10, 35)` no longer becomes 10 to 36.
-
-* `free_scales` in a grid facet (`rows` and `cols` both set) works as in
-  ggplot2's `facet_grid()` (#64). It freed every panel on its own. Now
-  `free_scales = "y"` gives each row one y scale, shared by its panels;
-  `"x"` gives each column one x scale; and `"both"` does both. In a grid, y
-  tick labels stay on the left column and x tick labels on the bottom row,
-  so panels keep more room, and an empty panel takes its row's and
-  column's scales instead of a 0-1 axis. With one faceting variable
-  (`rows` or `cols` alone, or `wrap`) each panel's free axis is still its
-  own, as in `facet_wrap()`.
-
-* Dates and date-times are drawn where they belong (#39). They went to the
-  browser as text, which marks couldn't place, so every point and every
-  vertex of a line landed at the start of the axis. They now go as numbers
-  and become dates in the browser, on a UTC scale: a date shows as the same
-  day in every time zone, and a date-time shows the clock time of its own
-  time zone. Tooltips, facet labels and legends show them as R prints them,
-  such as 1967-07-01. A domain set with `set_scale()` can be dates. In the
-  compiled JSON, date and date-time columns are milliseconds from
-  1970-01-01 read in UTC (a date-time as its clock time in its own time
-  zone), and are named in the data's `temporal` field.
-
-* `mark_line()` shows its tooltip (#42). With `interact(tooltip = ...)`, a
-  dot moved to the point nearest the pointer but no tooltip appeared. The
-  tooltip now shows that point's values, with the same text and look as
-  points and bars: `tooltip = TRUE` lists the fields, and a template such as
-  `"{date}: {unemploy}"` works too. With several lines (`color =`), it
-  picks the nearest point on the nearest line. Rows need not be in order
-  along x. `mark_area()` gets the same dot and tooltip. Both work under a
-  brush, with zoom, in facets and layouts, and in Shiny.
-
-* Tooltips show in Quarto dashboards (`format: dashboard`) (#43). They were
-  drawn under the dashboard's cards. The tooltip is now fixed to the
-  window and drawn above everything, so it also shows over a bslib card in
-  full-screen mode. Near the edge of the window it moves to the other side
-  of the pointer instead of going off screen, and it hides when the page
-  scrolls.
+* `set_scale(format =)` formats axis ticks, with d3 number formats such as
+  `",.0f"` and time formats such as `"%Y"` (#53). Tooltips still show values
+  as R prints them.
+* `set_scale(reverse = TRUE)` flips the axis (#53).
+* An axis set with `set_scale()` but no `label` keeps its title.
+* `titles(subtitle =, caption =)` are drawn: the subtitle under the title,
+  the caption at the bottom right (#51).
+* `theme_tokens(border = TRUE)` draws a border around the plot area (#54).
+* The y axis title no longer overlaps wide tick labels (#50). Margins fit
+  the tick labels, titles and legend; `theme_tokens(padding =)` is now the
+  least room on each side.
+* `theme_tokens(preset =)` keeps the title, subtitle and caption set before
+  it (#69).
+* Resizing a plot keeps its brush, click and legend selections, and sends
+  nothing new to Shiny (#57).
+* The fade transition fades every mark, not just points, bars, lines and
+  areas (#56).
+* Dates and date-times are drawn where they belong (#39). They all landed at
+  the start of the axis. A date shows as the same day in every time zone. In
+  the compiled JSON they are milliseconds since 1970-01-01, named in the
+  data's `temporal` field.
+* `mark_line()` and `mark_area()` show their tooltips (#42).
+* Tooltips show above the cards of Quarto dashboards (#43).
 
 # glyph 0.2.0
 

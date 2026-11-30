@@ -160,14 +160,16 @@ added later without changing how plots are written. See
 
 ## Status
 
-glyph is at version 0.2. It has point, line, bar, area, text, rule, ribbon,
+glyph is at version 0.3. It has point, line, bar, area, text, rule, ribbon,
 link and polygon marks, and boxplot, violin, sina and histogram marks that
 compute their statistics from the data. It supports tooltips, hover, click, zoom,
 brushing and crossfilter; entrance and keyframe animation; `compose()`,
-`facet()`, `marginals()` and `inset()`; theme tokens and presets; JSON
-and Vega-Lite export; and Shiny apps, through `glyphOutput()` and
-`renderGlyph()`, with brush, click and legend selections sent to the server
-as row numbers.
+`facet()` (with ggplot2-style grids, labellers and free scales),
+`marginals()` and `inset()`; colour palettes, tick formats and reversed axes;
+a colour legend drawn by default; titles, subtitles and captions; theme
+tokens and presets; JSON and Vega-Lite export; and Shiny apps, through
+`glyphOutput()` and `renderGlyph()`, with brush, click and legend selections
+sent to the server as row numbers and kept when a plot is resized.
 
 Large plots are limited by the browser, not by R. A 100,000-point scatter
 plot takes about 0.1s to compile and under half a second to reach the
@@ -189,8 +191,9 @@ Not done yet:
 - Drawing point and sina marks on a canvas above a row threshold
   ([#20](https://github.com/josh45-source/glyph/issues/20)), and a hexbin
   mark ([#21](https://github.com/josh45-source/glyph/issues/21))
-- A legend drawn by default for colour scales. Today a legend appears only
-  when you add one with `selection("legend", type = "legend")`.
+- Continuous colour scales (a gradient with a colour bar). Colour is
+  always discrete: a numeric mapping gives each distinct value its own colour.
+- A legend for size mappings
 - Keyboard accessibility
 - Network, treemap and sunburst marks
 - Static SVG, PNG and PDF export
