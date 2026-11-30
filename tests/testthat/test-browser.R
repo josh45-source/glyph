@@ -1052,3 +1052,168 @@ test_that("a fade transition fades in every mark (#56)", {
   }
   expect_length(page_errors(s), 0)
 })
+
+test_that("scale_color() sets the colours of marks and the legend (#52)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg)
+  s <- open_page(save_widgets(list(
+    set2 = render(p |> mark_point(color = factor(cyl)) |> scale_color("Set2") |>
+      selection("legend", type = "legend")),
+    colours = render(p |> mark_point(color = factor(cyl)) |> scale_color(c("red3", "#00aa00", "navy"))),
+    levels = render(p |> mark_point(color = factor(cyl, levels = c(8, 6, 4))) |> set_scale("color", range = "Dark2")),
+    blues = render(p |> mark_point(color = factor(gear)) |> scale_color("blues")),
+    numeric = render(p |> mark_point(color = hp) |> scale_color("Viridis")),
+    facets = render(p |> mark_point(color = factor(cyl)) |> scale_color("Dark2") |> facet(cols = am)),
+    composed = render(compose(p |> mark_point(color = factor(cyl)) |> scale_color("Set2"),
+                              p |> mark_point(color = factor(cyl)) |> scale_color(c("black", "orange", "purple")))),
+    default = render(p |> mark_point(color = factor(cyl)))
+  )), width = 700, height = 3600)
+
+  # The fill of each point in div `id` (per panel), by the row's value of
+  # `field`, and the legend's swatches, as hex.
+  fills <- function(id, field) js(s, sprintf("(() => {
+    const hex = c => d3.color(c).formatHex();
+    return [...document.querySelectorAll('#%s .glyph-plot')].map(g => {
+      const out = {};
+      g.querySelectorAll('.marks-point circle').forEach(c => { out[c.__data__['%s']] = hex(c.getAttribute('fill')); });
+      return out;
+    });
+  })()", id, field))
+  legend <- function(id) unlist(js(s, sprintf(
+    "[...document.querySelectorAll('#%s .legend-item rect')].map(r => d3.color(r.getAttribute('fill')).formatHex())", id)))
+  scheme <- function(name) unlist(js(s, sprintf("d3.scheme%s", name)))
+  by_level <- function(f, levels) unname(unlist(f[as.character(levels)]))
+
+  # A palette name: colours in factor level order, on the points and the
+  # legend.
+  set2 <- scheme("Set2")[1:3]
+  expect_identical(by_level(fills("set2", "cyl")[[1]], c(4, 6, 8)), set2)
+  expect_identical(legend("set2"), set2)
+  # A vector of colours, R names included.
+  expect_identical(by_level(fills("colours", "cyl")[[1]], c(4, 6, 8)), c("#cd0000", "#00aa00", "#000080"))
+  # Level order, not data order or sorted values.
+  expect_identical(by_level(fills("levels", "cyl")[[1]], c(8, 6, 4)), scheme("Dark2")[1:3])
+  # A sequential palette, named in any case: ColorBrewer's three Blues.
+  expect_identical(by_level(fills("blues", "gear")[[1]], c(3, 4, 5)), unlist(js(s, "d3.schemeBlues[3]")))
+  # A numeric mapping is discrete: each value its own colour, in order, from
+  # the darkest viridis to the lightest.
+  num <- fills("numeric", "hp")[[1]]
+  hp <- sort(unique(mtcars$hp))
+  expect_identical(length(unique(unlist(num))), length(hp))
+  expect_identical(num[[as.character(min(hp))]], "#440154")
+  expect_identical(num[[as.character(max(hp))]], "#fde725")
+  # The same colour for a category in every facet panel, though the panels
+  # hold different categories first.
+  f <- fills("facets", "cyl")
+  for (k in c("4", "6", "8")) expect_identical(f[[1]][[k]], f[[2]][[k]])
+  expect_identical(by_level(f[[1]], c(4, 6, 8)), scheme("Dark2")[1:3])
+  # compose(): each panel its own palette. Colour names are R's: "purple"
+  # is #A020F0, not CSS's #800080.
+  cp <- fills("composed", "cyl")
+  expect_identical(by_level(cp[[1]], c(4, 6, 8)), set2)
+  expect_identical(by_level(cp[[2]], c(4, 6, 8)), c("#000000", "#ffa500", "#a020f0"))
+  # Tableau10 unless set.
+  expect_identical(by_level(fills("default", "cyl")[[1]], c(4, 6, 8)), scheme("Tableau10")[1:3])
+
+  # A legend click still filters by category: hiding 4 selects the other rows.
+  js(s, "window.__last = null; document.querySelector('#set2 .html-widget').addEventListener('glyph-selection', e => window.__last = e.detail); true")
+  click_on(s, "set2", ".legend-item rect", "d === '4'")
+  wait_until(s, "window.__last !== null")
+  expect_identical(as.integer(unlist(js(s, "window.__last"))), which(mtcars$cyl != 4))
+  expect_identical(js(s, "[...document.querySelectorAll('#set2 .marks-point circle')].filter(c => +c.getAttribute('opacity') < 0.1).length"),
+                   sum(mtcars$cyl == 4))
+  expect_length(page_errors(s), 0)
+})
+
+test_that("set_scale(format =) formats ticks and reverse = TRUE flips the axis (#53)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  econ <- data.frame(
+    date = seq(as.Date("1967-07-01"), by = "month", length.out = 240),
+    unemploy = seq(2900, 15000, length.out = 240)
+  )
+  bars <- data.frame(g = c("a", "b", "c"), v = c(3, 7, 10))
+  s <- open_page(save_widgets(list(
+    money = render(glyph(mtcars, x = hp * 100, y = disp * 10) |> mark_point() |>
+      set_scale("x", format = "$,.0f") |> set_scale("y", format = ",.0f")),
+    percent = render(glyph(data.frame(x = 1:10, y = (1:10) / 40), x = x, y = y) |> mark_line() |>
+      set_scale("y", format = ".1%")),
+    years = render(glyph(econ, x = date, y = unemploy) |> mark_point() |> set_scale("x", format = "%Y") |>
+      interact(tooltip = TRUE)),
+    months = render(glyph(econ[1:20, ], x = date, y = unemploy) |> mark_point() |> set_scale("x", format = "%b %Y")),
+    facets = render(p |> set_scale("y", format = ".1f") |> facet(cols = am)),
+    plain = render(p),
+    flipped = render(p |> set_scale("y", reverse = TRUE) |> set_scale("x", reverse = TRUE)),
+    bars = render(glyph(bars, x = g, y = v) |> mark_bar() |> set_scale("y", reverse = TRUE)),
+    histogram = render(glyph(mtcars, x = mpg) |> mark_histogram() |> set_scale("y", reverse = TRUE) |>
+      set_scale("x", reverse = TRUE)),
+    boxes = render(glyph(mtcars, x = factor(cyl), y = mpg) |> mark_boxplot() |> set_scale("y", reverse = TRUE)),
+    grid = render(p |> set_scale("y", reverse = TRUE) |> facet(rows = cyl, cols = gear, free_scales = "y")),
+    zoom = render(p |> set_scale("y", reverse = TRUE) |> interact(zoom = TRUE))
+  )), width = 700, height = 5300)
+
+  ticks <- function(id, axis) unlist(js(s, sprintf(
+    "[...document.querySelectorAll('#%s .axis-%s .tick text')].map(t => t.textContent).filter(t => t !== '')", id, axis)))
+  # d3-format on numeric axes ...
+  expect_true(all(grepl("^\\$[0-9]{1,3}(,[0-9]{3})*$", ticks("money", "x"))))
+  expect_true(any(grepl(",", ticks("money", "x"))))
+  expect_true(all(grepl("^[0-9]{1,3}(,[0-9]{3})*$", ticks("money", "y"))))
+  expect_true(all(grepl("^[0-9]+\\.[0-9]%$", ticks("percent", "y"))))
+  expect_true(all(grepl("^[0-9]+\\.[0-9]$", ticks("facets", "y"))))
+  # ... and time formats on date axes.
+  expect_true(all(grepl("^(19|20)[0-9]{2}$", ticks("years", "x"))))
+  expect_true(all(grepl("^[A-Z][a-z]{2} (19|20)[0-9]{2}$", ticks("months", "x"))))
+  # Tooltips keep R's format.
+  js(s, "document.querySelector('#years circle').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); true")
+  wait_until(s, "[...document.querySelectorAll('.glyph-tooltip')].some(t => t.style.opacity === '1')")
+  expect_match(js(s, "[...document.querySelectorAll('.glyph-tooltip')].find(t => t.style.opacity === '1').textContent"),
+               "date: 1967-07-01")
+  # The axis title stays when only a format is set.
+  expect_identical(js(s, "document.querySelector('#money .axis-title-x').textContent"), "hp * 100")
+
+  # Point positions and domains in div `id`: [value, px] per point.
+  points <- function(id, field, axis) {
+    m <- js(s, sprintf("[...document.querySelectorAll('#%s .marks-point circle')].map(c =>
+      [c.__data__['%s'], +c.getAttribute('c%s')])", id, field, axis))
+    do.call(rbind, lapply(m, unlist))
+  }
+  domain <- function(id, axis) unlist(js(s, sprintf(
+    "document.querySelector('#%s .glyph-plot').__glyphScales.%s.domain()", id, axis)))
+  # reverse = TRUE: larger mpg lower down, larger wt further left, on the
+  # same padded domains as without it.
+  y <- points("flipped", "mpg", "y")
+  expect_equal(cor(y[, 1], y[, 2]), 1, tolerance = 1e-6)
+  expect_lt(cor(y[, 1], points("plain", "mpg", "y")[, 2]), -0.999)
+  x <- points("flipped", "wt", "x")
+  expect_equal(cor(x[, 1], x[, 2]), -1, tolerance = 1e-6)
+  expect_equal(domain("flipped", "y"), domain("plain", "y"))
+  expect_equal(domain("flipped", "x"), domain("plain", "x"))
+  # Bars hang from zero at the top; bins and boxes keep their sizes.
+  rects <- function(id, sel) js(s, sprintf("[...document.querySelectorAll('#%s %s')].map(r =>
+    [+r.getAttribute('y'), +r.getAttribute('height'), +r.getAttribute('width')])", id, sel))
+  b <- do.call(rbind, lapply(rects("bars", ".marks-bar rect"), unlist))
+  expect_equal(b[, 1], rep(0, 3))
+  expect_equal(order(b[, 2]), order(bars$v))
+  h <- do.call(rbind, lapply(rects("histogram", ".marks-histogram rect"), unlist))
+  expect_true(all(h[, 1] == 0 & h[, 2] >= 0 & h[, 3] > 0))
+  expect_equal(sum(h[, 2] > 0), nrow(h))
+  bx <- do.call(rbind, lapply(rects("boxes", ".glyph-box-rect"), unlist))
+  expect_true(all(bx[, 2] > 0))
+  # In a facet grid every panel's y runs from the top down.
+  expect_true(all(vapply(js(s, "[...document.querySelectorAll('#grid .glyph-plot')].map(g => g.__glyphScales.y.range())"),
+                         function(r) r[[1]] < r[[2]], TRUE)))
+
+  # Zoom and reset on a reversed axis.
+  view <- function() unlist(js(s, "(() => { const m = document.querySelector('#zoom g.glyph-plot').transform.baseVal.consolidate().matrix;
+    return [m.a, m.e, m.f]; })()"))
+  original <- view()
+  centre <- centre_of(s, "#zoom .glyph-plot .axis-x .domain")
+  mouse(s, "mouseWheel", centre[1], centre[2] - 100, deltaX = 0, deltaY = -400)
+  wait_until(s, sprintf("document.querySelector('#zoom g.glyph-plot').transform.baseVal.consolidate().matrix.a > %f", original[1] * 1.1))
+  btn <- centre_of(s, "#zoom .glyph-zoom-reset")
+  click_at(s, btn[1], btn[2])
+  wait_until(s, sprintf("Math.abs(document.querySelector('#zoom g.glyph-plot').transform.baseVal.consolidate().matrix.a - %f) < 1e-9", original[1]))
+  Sys.sleep(0.4)
+  expect_equal(view(), original, tolerance = 1e-9)
+  expect_length(page_errors(s), 0)
+})

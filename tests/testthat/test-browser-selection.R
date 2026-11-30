@@ -206,3 +206,24 @@ test_that("a brush on a date axis reports the rows of those dates (#39)", {
   expect_identical(current(s, "dates"), which(econ$date < as.Date("1968-07-01")))
   expect_length(page_errors(s), 0)
 })
+
+test_that("a brush on a reversed axis reports the rows under it (#53)", {
+  skip_if_no_browser()
+  s <- open_page(save_widgets(list(
+    flipped = render(glyph(mtcars, x = wt, y = mpg) |> mark_point() |> interact(brush = TRUE) |>
+      set_scale("y", reverse = TRUE)),
+    grid = render(glyph(mtcars, x = wt, y = mpg) |> mark_point() |> interact(brush = TRUE) |>
+      set_scale("y", reverse = TRUE) |> facet(rows = cyl, cols = gear, free_scales = "y"))
+  )), width = 800, height = 1000)
+  watch_selections(s)
+  # The top half of a reversed y axis holds its smaller values.
+  dom <- function(id, n = 1) unlist(js(s, sprintf(
+    "document.querySelectorAll('#%s .glyph-plot')[%d].__glyphScales.y.domain()", id, n - 1)))
+  brush_over(s, "flipped", to = c(1, 0.5))
+  expect_identical(current(s, "flipped"), which(mtcars$mpg <= mean(dom("flipped"))))
+  # In a facet panel (4 cylinders, 4 gears), on its row's domain.
+  brush_over(s, "grid", to = c(1, 0.5), n = 2)
+  expect_identical(current(s, "grid"),
+                   which(mtcars$cyl == 4 & mtcars$gear == 4 & mtcars$mpg <= mean(dom("grid", 2))))
+  expect_length(page_errors(s), 0)
+})

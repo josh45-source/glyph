@@ -326,7 +326,7 @@ function renderSpecInto(container, spec, opts) {
     const yTitle = show.titles && spec.scales?.y?.label;
     const titleHeight = label => label ? textMetrics(svg, String(label), axisFont, 400, font).height : 0;
     const measure = (iw, ih) =>
-      axisLabelExtents(svg, buildScales(spec, data, iw, ih, forced), iw, ih, theme, opts.axes);
+      axisLabelExtents(svg, buildScales(spec, data, iw, ih, forced), iw, ih, theme, opts.axes, spec.scales);
     const guessW = Math.max(20, W - basePad - rightPad);
     let m = measure(guessW, Math.max(20, H - topPad - basePad));
     const bottom = Math.max(basePad,
@@ -546,9 +546,9 @@ function labelReach(axisG, axis, fontSize) {
 
 // How far the tick labels of `scales` reach (labelReach()) on a plot area of
 // w x h px, as {x, y}, 0 for an axis the plot doesn't have.
-function axisLabelExtents(svg, scales, w, h, theme, show) {
+function axisLabelExtents(svg, scales, w, h, theme, show, scaleSpecs) {
   const g = svg.append("g").attr("visibility", "hidden");
-  drawAxes(g, scales, w, h, theme, null, Object.assign({}, show, { titles: false }));
+  drawAxes(g, scales, w, h, theme, scaleSpecs, Object.assign({}, show, { titles: false }));
   const fontSize = (theme.font_size || 12) * 0.85;
   const out = {
     x: scales.x ? labelReach(g.select(".axis-x"), "x", fontSize) : 0,
@@ -556,6 +556,54 @@ function axisLabelExtents(svg, scales, w, h, theme, show) {
   };
   g.remove();
   return out;
+}
+
+// The colour scale of a plot (#52), or null when no mark maps colour. Its
+// categories are every colour-mapping mark's, as R sends them (factor level
+// order, the same in every facet panel), or else their values in order of
+// appearance. Its colours come from set_scale("color", range =).
+function colorScale(spec, data) {
+  const domain = [], seen = new Set();
+  for (const mark of (spec.marks || [])) {
+    const enc = mark.encoding?.color;
+    if (!enc?.field) continue;
+    const values = enc.domain ? columnArray(enc.domain)
+      : ((mark.data && mark.data.values) || data).map(d => d[enc.field]);
+    values.forEach(v => { const k = valueKey(v); if (!seen.has(k)) { seen.add(k); domain.push(v); } });
+  }
+  if (!seen.size) return null;
+  return d3.scaleOrdinal(colorRange(spec.scales?.color?.range, domain.length)).domain(domain);
+}
+
+// The colours for `n` categories: a vector of colours as given (repeating
+// when there are more categories), or a d3 palette by name (see
+// color_palettes() in R/scales.R). A categorical scheme is used as is; a
+// sequential or diverging one gives its ColorBrewer colours for n where it
+// has them, and otherwise n evenly spaced colours from its interpolator
+// (leaving out the near-white end of a light-to-dark one). Tableau10 unless
+// set.
+function colorRange(range, n) {
+  if (Array.isArray(range) && range.length) return range;
+  const want = typeof range === "string" ? range.toLowerCase() : "tableau10";
+  const name = key => Object.keys(d3).find(k => k.toLowerCase() === key);
+  const scheme = d3[name("scheme" + want)];
+  if (scheme && typeof scheme[0] === "string") return scheme;
+  const interpolate = d3[name("interpolate" + want)];
+  if (!interpolate) return d3.schemeTableau10;
+  if (Array.isArray(scheme)) {
+    const sizes = scheme.map((c, k) => c ? k : null).filter(k => k !== null);
+    const lo = d3.min(sizes), hi = d3.max(sizes);
+    if (n >= lo && n <= hi) return scheme[n];
+    // Fewer than the smallest scheme: its darkest (or outermost) colours.
+    if (n < lo) {
+      const s = scheme[lo];
+      const diverging = /^(brbg|prgn|piyg|puor|rdbu|rdgy|rdylbu|rdylgn|spectral)$/.test(want);
+      return diverging ? [s[0], s[s.length - 1]].slice(0, n) : s.slice(s.length - n);
+    }
+  }
+  const start = scheme ? 0.15 : 0;
+  if (n < 2) return [interpolate(start + (1 - start) * 0.6)];
+  return d3.quantize(t => interpolate(start + (1 - start) * t), n);
 }
 
 // The scales a plot draws on, for a plot area of innerW x innerH px.
@@ -567,6 +615,8 @@ function axisLabelExtents(svg, scales, w, h, theme, show) {
 // position aesthetic. Fall back to the shared panel data otherwise.
 function buildScales(spec, data, innerW, innerH, forced) {
   const scales = {};
+  scales.color = colorScale(spec, data);
+  if (!scales.color) delete scales.color;
   // A quantitative position scale spans every mark's values, not just the
   // first mark's, so a later mark (an outlier, a histogram bin, a wider
   // second dataset) isn't drawn outside the axes.
@@ -596,10 +646,6 @@ function buildScales(spec, data, innerW, innerH, forced) {
     // from the combined extent of both fields (which markExtent() gives).
     if (!scales.y && enc.y_min?.field && enc.y_max?.field) {
       scales.y = buildScale(enc.y_max, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y);
-    }
-    if (enc.color?.field) {
-      const unique = [...new Set(markData.map(d => d[enc.color.field]))];
-      scales.color = d3.scaleOrdinal(d3.schemeTableau10).domain(unique);
     }
     if (enc.size?.field) {
       const ext = d3.extent(markData, d => +d[enc.size.field]);
@@ -860,7 +906,7 @@ function tickLabelSizes(container, specs, forced, theme) {
   const size = { yW: 0, xW: 0, xH: 0 };
   specs.forEach((spec, i) => {
     const g = svg.append("g");
-    drawAxes(g, positionScales(spec, forced[i] || {}), 360, 180, theme, null, { titles: false });
+    drawAxes(g, positionScales(spec, forced[i] || {}), 360, 180, theme, spec.scales, { titles: false });
     g.selectAll(".axis-y .tick text").each(function() { size.yW = Math.max(size.yW, this.getBBox().width); });
     g.selectAll(".axis-x .tick text").each(function() {
       const b = this.getBBox();
@@ -1195,6 +1241,10 @@ function buildScale(encoding, data, range, scaleOpts, forcedDomain, dataExtent, 
   const field = encoding.field;
   const type = encoding.type;
   const opts = scaleOpts || {};
+  // set_scale(reverse = TRUE) flips the axis (#53): y from the top down, x
+  // from right to left. Marks, the brush and zoom work in pixels, so they
+  // follow.
+  if (opts.reverse === true) range = range.slice().reverse();
   const fixed = forcedDomain ? !!forcedDomain.fixed : !!opts.domain;
   const expand = fixed ? 0 : (opts.expand ?? 0.05);
   const nice = opts.nice !== false && !fixed;
@@ -1301,6 +1351,16 @@ function drawGrid(g, scales, w, h, theme) {
 
 // ---- Axes -------------------------------------------------------------------
 
+// The tick label format set_scale(format =) gives an axis (#53): a d3 time
+// format on a date axis (UTC, as dates are drawn; see inflateSpec()), a
+// d3-format specifier on a numeric one. Null without one, or on a band
+// (categorical) axis.
+function tickFormat(scale, format) {
+  if (!format || scale.bandwidth) return null;
+  // A time scale's domain holds Dates.
+  return scale.domain()[0] instanceof Date ? d3.utcFormat(format) : d3.format(format);
+}
+
 // `show` says what to draw on each axis, as {x, y, titles}: "labels" (the
 // default) draws ticks and their labels, "ticks" the ticks alone, as on the
 // inner panels of a facet grid, and titles: false leaves out the axis titles.
@@ -1315,6 +1375,8 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
     const xAxis = scales.x.bandwidth
       ? d3.axisBottom(scales.x).tickFormat(formatValue)
       : d3.axisBottom(scales.x).ticks(tickCount("x", w));
+    const xFormat = tickFormat(scales.x, scaleSpecs?.x?.format);
+    if (xFormat) xAxis.tickFormat(xFormat);
     if (show.x === "ticks") xAxis.tickFormat("");
 
     const xG = g.append("g")
@@ -1349,6 +1411,8 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
     const yAxis = scales.y.bandwidth
       ? d3.axisLeft(scales.y).tickFormat(formatValue)
       : d3.axisLeft(scales.y).ticks(tickCount("y", h));
+    const yFormat = tickFormat(scales.y, scaleSpecs?.y?.format);
+    if (yFormat) yAxis.tickFormat(yFormat);
     if (show.y === "ticks") yAxis.tickFormat("");
     const yG = g.append("g")
       .attr("class", "axis-y")
@@ -1898,8 +1962,8 @@ function drawBoxplot(g, data, enc, scales, style, interact, theme, markRegistry)
       .attr("stroke", fg).attr("stroke-width", sw);
     box.append("rect").attr("class", "glyph-box-rect")
       .attr("x", center - half).attr("width", 2 * half)
-      .attr("y", y(d[".upper"]))
-      .attr("height", Math.max(0, y(d[".lower"]) - y(d[".upper"])))
+      .attr("y", Math.min(y(d[".upper"]), y(d[".lower"])))
+      .attr("height", Math.abs(y(d[".lower"]) - y(d[".upper"])))
       .attr("fill", fill(d)).attr("fill-opacity", style.opacity ?? 0.7)
       .attr("stroke", fg).attr("stroke-width", sw);
     box.append("line").attr("class", "glyph-median")
@@ -1981,10 +2045,11 @@ function drawHistogram(g, data, enc, scales, style, interact, theme, markRegistr
     .data(data)
     .join("rect")
     .attr("class", "glyph-bin")
-    .attr("x", d => x(d[".x0"]) + 0.5)
-    .attr("width", d => Math.max(0, x(d[".x1"]) - x(d[".x0"]) - 1))
-    .attr("y", d => y(d[".ymax"]))
-    .attr("height", d => Math.max(0, y(d[".ymin"]) - y(d[".ymax"])))
+    // min() and abs(), so bins draw on reversed axes too (#53).
+    .attr("x", d => Math.min(x(d[".x0"]), x(d[".x1"])) + 0.5)
+    .attr("width", d => Math.max(0, Math.abs(x(d[".x1"]) - x(d[".x0"])) - 1))
+    .attr("y", d => Math.min(y(d[".ymax"]), y(d[".ymin"])))
+    .attr("height", d => Math.abs(y(d[".ymin"]) - y(d[".ymax"])))
     .attr("fill", fill)
     .attr("opacity", baseOpacity);
 
@@ -2203,14 +2268,14 @@ function drawMarginalStrip(g, values, kind, posScale, orientation, thickness, co
     if (orientation === "x") {
       g.append("line").attr("x1", posScale(sorted[0])).attr("x2", posScale(sorted[sorted.length - 1]))
         .attr("y1", mid).attr("y2", mid).attr("stroke", theme.fg || "#333");
-      g.append("rect").attr("x", posScale(q1)).attr("width", Math.max(1, posScale(q3) - posScale(q1)))
+      g.append("rect").attr("x", Math.min(posScale(q1), posScale(q3))).attr("width", Math.max(1, Math.abs(posScale(q3) - posScale(q1))))
         .attr("y", mid - 6).attr("height", 12).attr("fill", color).attr("opacity", 0.5);
       g.append("line").attr("x1", posScale(median)).attr("x2", posScale(median))
         .attr("y1", mid - 6).attr("y2", mid + 6).attr("stroke", theme.fg || "#333");
     } else {
       g.append("line").attr("y1", posScale(sorted[0])).attr("y2", posScale(sorted[sorted.length - 1]))
         .attr("x1", mid).attr("x2", mid).attr("stroke", theme.fg || "#333");
-      g.append("rect").attr("y", posScale(q3)).attr("height", Math.max(1, posScale(q1) - posScale(q3)))
+      g.append("rect").attr("y", Math.min(posScale(q1), posScale(q3))).attr("height", Math.max(1, Math.abs(posScale(q1) - posScale(q3))))
         .attr("x", mid - 6).attr("width", 12).attr("fill", color).attr("opacity", 0.5);
       g.append("line").attr("y1", posScale(median)).attr("y2", posScale(median))
         .attr("x1", mid - 6).attr("x2", mid + 6).attr("stroke", theme.fg || "#333");
@@ -2313,13 +2378,10 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
     if (active.has(d)) active.delete(d); else active.add(d);
     d3.select(this).style("opacity", active.has(d) ? 1 : 0.35);
 
-    // Filter marks based on the underlying datum's mapped color field. We
-    // don't have direct access to `enc` here, so `legendKeyForDatum` matches
-    // by checking which of the datum's own field values is in the color
-    // scale's domain.
+    // Filter marks by each datum's value of its mark's colour field.
     markRegistry.forEach(entry => {
       entry.selection.attr("opacity", function(datum) {
-        const key = legendKeyForDatum(datum, colorScale);
+        const key = legendKeyForDatum(datum, colorScale, entry.mark?.encoding?.color?.field);
         if (key === undefined) return entry.baseOpacity;
         return active.has(key) ? entry.baseOpacity : Math.min(entry.baseOpacity, 0.08);
       });
@@ -2332,7 +2394,7 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
     const rows = new Set();
     markRegistry.forEach(entry => {
       entry.selection.each(function(datum, i) {
-        const key = legendKeyForDatum(datum, colorScale);
+        const key = legendKeyForDatum(datum, colorScale, entry.mark?.encoding?.color?.field);
         if (key !== undefined && active.has(key)) plotRowsOfDatum(entry, datum, i).forEach(r => rows.add(r));
       });
     });
@@ -2340,17 +2402,19 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
   });
 }
 
-function legendKeyForDatum(datum, colorScale) {
-  // colorScale.domain() holds the raw field values used when the scale was
-  // built; find which domain entry, when passed through the scale, would be
-  // consistent with how this datum was colored. Since drawPoints/drawBars
-  // call scales.color(getVal(d, enc.color)), the raw field value IS the key
-  // — but we don't have `enc` here, so approximate via domain membership by
-  // checking every field on the datum against the scale's domain.
-  // The domain entry itself is returned, as the legend keys its entries by
-  // them; dates are matched by their time (valueKey()).
+// The legend entry a datum belongs to: the colour domain entry equal to the
+// datum's value of its mark's colour `field` (marks colour by
+// scales.color(getVal(d, enc.color))), matched by valueKey() so dates match
+// by their time. Without a field, the first of the datum's values found in
+// the domain.
+function legendKeyForDatum(datum, colorScale, field) {
   const domain = colorScale.domain();
   const keys = domain.map(valueKey);
+  if (field) {
+    if (!datum || !(field in datum)) return undefined;
+    const i = keys.indexOf(valueKey(datum[field]));
+    return i >= 0 ? domain[i] : undefined;
+  }
   for (const key in datum) {
     const i = keys.indexOf(valueKey(datum[key]));
     if (i >= 0) return domain[i];
