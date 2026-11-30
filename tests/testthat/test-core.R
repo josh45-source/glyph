@@ -183,6 +183,22 @@ test_that("set_scale() sets scale config", {
   expect_equal(spec$scales$y$label, "MPG")
 })
 
+test_that("set_scale(expand =) pads 5% by default, takes 0 or more, and reaches the browser (#66)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  expect_identical(set_scale(p, "y")$scales$y$expand, 0.05)
+  expect_identical(set_scale(p, "y", expand = 0)$scales$y$expand, 0)
+  expect_identical(set_scale(p, "x", expand = 0.2)$scales$x$expand, 0.2)
+  expect_identical(scale_log(p, "y", expand = 0)$scales$y$expand, 0)
+  for (bad in list(-0.1, NA_real_, Inf, "0.05", c(0, 0.1), NULL)) {
+    expect_error(set_scale(p, "y", expand = bad), "single number, 0 or more")
+  }
+  sent <- function(spec) jsonlite::fromJSON(compile(spec)$json)$scales
+  expect_equal(sent(set_scale(p, "y", expand = 0))$y$expand, 0)
+  expect_equal(sent(set_scale(p, "y", expand = 0.2))$y$expand, 0.2)
+  # A scale nobody set sends none, and the browser pads it by 0.05.
+  expect_null(sent(p)$x$expand)
+})
+
 test_that("scale_color() convenience works", {
   spec <- glyph(mtcars, x = wt, y = mpg) |>
     mark_point(color = cyl) |>
