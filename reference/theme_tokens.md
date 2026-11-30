@@ -61,11 +61,16 @@ theme_tokens(
 
 - border:
 
-  Plot border: TRUE/FALSE
+  Plot border: `TRUE` draws a line around the plot area (each panel's,
+  in a facet grid) in the `fg` colour; `FALSE` draws none. The
+  `publication` preset sets it.
 
 - padding:
 
-  Padding around the plot area in px
+  Padding around the plot area in px: the least room left on each side.
+  A side gets more when it needs it, to fit the tick labels and axis
+  title on the left and bottom, the title and subtitle on top, and the
+  caption at the bottom.
 
 - title_size:
 
