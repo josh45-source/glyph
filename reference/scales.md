@@ -6,6 +6,10 @@ the channel (such as `"x"` or `"color"`) and the type is how values are
 mapped (such as `"log"` or `"time"`). `scale_color()`, `scale_log()` and
 `scale_time()` are shortcuts for common cases.
 
+Calls for the same aesthetic add up: each changes only the options it is
+given and keeps the rest (see
+[`set_scale()`](https://josh45-source.github.io/glyph/reference/set_scale.md)).
+
 ## Usage
 
 ``` r
@@ -29,6 +33,7 @@ scale_time(spec, aesthetic = "x", ...)
   [`color_palettes()`](https://josh45-source.github.io/glyph/reference/color_palettes.md)),
   or a vector of colours. Colour is always discrete; see `range` in
   [`set_scale()`](https://josh45-source.github.io/glyph/reference/set_scale.md).
+  Left out, the colour scale keeps the palette set by an earlier call.
 
 - ...:
 
@@ -41,7 +46,8 @@ scale_time(spec, aesthetic = "x", ...)
 
 - base:
 
-  Log base (default 10)
+  Log base (default 10). Left out, the scale keeps a base set by an
+  earlier call.
 
 ## Value
 

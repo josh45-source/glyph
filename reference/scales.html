@@ -3,11 +3,15 @@
 set with one function, set_scale(&amp;lt;aesthetic&amp;gt;, &amp;lt;type&amp;gt;, ...), where the
 aesthetic is the channel (such as &quot;x&quot; or &quot;color&quot;) and the type is
 how values are mapped (such as &quot;log&quot; or &quot;time&quot;). scale_color(),
-scale_log() and scale_time() are shortcuts for common cases."><meta property="og:description" content="Scales map data values to visual properties. Every scale is
+scale_log() and scale_time() are shortcuts for common cases.
+Calls for the same aesthetic add up: each changes only the options it
+is given and keeps the rest (see set_scale())."><meta property="og:description" content="Scales map data values to visual properties. Every scale is
 set with one function, set_scale(&amp;lt;aesthetic&amp;gt;, &amp;lt;type&amp;gt;, ...), where the
 aesthetic is the channel (such as &quot;x&quot; or &quot;color&quot;) and the type is
 how values are mapped (such as &quot;log&quot; or &quot;time&quot;). scale_color(),
-scale_log() and scale_time() are shortcuts for common cases."><meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@joshayo"><meta name="twitter:site" content="@joshayo"></head><body>
+scale_log() and scale_time() are shortcuts for common cases.
+Calls for the same aesthetic add up: each changes only the options it
+is given and keeps the rest (see set_scale())."><meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@joshayo"><meta name="twitter:site" content="@joshayo"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -54,6 +58,8 @@ set with one function, <code>set_scale(&lt;aesthetic&gt;, &lt;type&gt;, ...)</co
 aesthetic is the channel (such as <code>"x"</code> or <code>"color"</code>) and the type is
 how values are mapped (such as <code>"log"</code> or <code>"time"</code>). <code>scale_color()</code>,
 <code>scale_log()</code> and <code>scale_time()</code> are shortcuts for common cases.</p>
+<p>Calls for the same aesthetic add up: each changes only the options it
+is given and keeps the rest (see <code><a href="set_scale.html">set_scale()</a></code>).</p>
     </div>
 
     <div class="section level2">
@@ -76,7 +82,8 @@ how values are mapped (such as <code>"log"</code> or <code>"time"</code>). <code
 <dt id="arg-palette">palette<a class="anchor" aria-label="anchor" href="#arg-palette"></a></dt>
 <dd><p>A palette name, such as "Tableau10" (the default), "Set2",
 "Blues" or "Viridis" (see <code><a href="color_palettes.html">color_palettes()</a></code>), or a vector of colours.
-Colour is always discrete; see <code>range</code> in <code><a href="set_scale.html">set_scale()</a></code>.</p></dd>
+Colour is always discrete; see <code>range</code> in <code><a href="set_scale.html">set_scale()</a></code>. Left out, the
+colour scale keeps the palette set by an earlier call.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -88,7 +95,8 @@ Colour is always discrete; see <code>range</code> in <code><a href="set_scale.ht
 
 
 <dt id="arg-base">base<a class="anchor" aria-label="anchor" href="#arg-base"></a></dt>
-<dd><p>Log base (default 10)</p></dd>
+<dd><p>Log base (default 10). Left out, the scale keeps a base set by
+an earlier call.</p></dd>
 
 </dl></div>
     <div class="section level2">

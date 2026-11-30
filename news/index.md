@@ -35,6 +35,19 @@
 
 ### Bug fixes
 
+- Scale calls for the same aesthetic add up instead of replacing each
+  other ([\#75](https://github.com/josh45-source/glyph/issues/75)).
+  [`set_scale()`](https://josh45-source.github.io/glyph/reference/set_scale.md),
+  [`scale_color()`](https://josh45-source.github.io/glyph/reference/scales.md),
+  [`scale_log()`](https://josh45-source.github.io/glyph/reference/scales.md)
+  and
+  [`scale_time()`](https://josh45-source.github.io/glyph/reference/scales.md)
+  change only the options they are given and keep the rest, so
+  `scale_color("Set2")` after `set_scale("color", label = "Cylinders")`
+  keeps the label, and `set_scale("y", reverse = TRUE)` followed by
+  `set_scale("y", label = "mpg")` keeps the axis reversed. For an option
+  given again, the last call wins; giving it as `NULL` drops it.
+
 - A colour mapping draws a legend
   ([\#73](https://github.com/josh45-source/glyph/issues/73)). glyph drew
   one only with `selection(type = "legend")`, so
