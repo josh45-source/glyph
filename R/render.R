@@ -48,6 +48,7 @@ compile.glyph_spec <- function(spec, engine = "auto",
   # unsupported values explicitly instead of silently accepting them.
   engine <- match.arg(engine, c("auto", "html"))
   if (engine == "auto") engine <- "html"
+  check_mark_types(spec$marks)
 
   # Step 1: Resolve the facet variables (rows/cols), if any — like an
   # aesthetic mapping, `facet(cols = factor(cyl))` is a computed expression
@@ -159,8 +160,11 @@ compile.glyph_spec <- function(spec, engine = "auto",
 #' @export
 compile.glyph_layout <- function(spec, engine = "auto",
                                   width = NULL, height = NULL) {
-  compiled_panels <- lapply(spec$plots, compile,
-                             engine = engine, width = width, height = height)
+  # Each panel compiled through a call to compile(), so its errors (such as
+  # an unknown mark type) name compile() rather than lapply()'s FUN().
+  compiled_panels <- lapply(spec$plots, function(plot) {
+    compile(plot, engine = engine, width = width, height = height)
+  })
 
   # Panels go as an array, in order, even when compose() was given names
   # (a named list would become a JSON object). The names go alongside, to

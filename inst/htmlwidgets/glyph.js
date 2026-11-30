@@ -1426,6 +1426,11 @@ function drawMark(g, mark, data, scales, w, h, theme, spec, markRegistry) {
     case "polygon":
       drawPolygon(g, data, enc, scales, style, interact, theme, markRegistry);
       break;
+    default:
+      // compile() rejects these (#55); a hand-edited spec that still has one
+      // shows the widget's render error rather than an empty plot.
+      throw new Error(`unknown mark type "${mark.type}". Known types: point, bar, line, area, ` +
+        "rule, text, ribbon, link, sina, boxplot, violin, histogram, polygon.");
   }
 }
 
@@ -3389,8 +3394,17 @@ function applyAnimation(g, animConfig, spec, scales, data, theme) {
       .attr("y", function() { return this.__glyphY; });
   }
 
+  // Every mark fades in (#56): each mark draws into its own "marks-*" group
+  // (or is a single "marks-*" path), and what fades is each thing it draws
+  // per datum: a point, a bar, a line, a text label, a whole box with its
+  // whiskers and median. The brush, the border and other furniture don't.
   if (animConfig.transition === "fade") {
-    g.selectAll("circle, rect, path.marks-line, path.marks-area")
+    const units = [];
+    g.selectAll("[class^='marks-'], [class*=' marks-']").each(function() {
+      if (this.tagName.toLowerCase() === "g") units.push(...this.children);
+      else units.push(this);
+    });
+    d3.selectAll(units)
       .style("opacity", 0)
       .transition()
       .duration(duration)

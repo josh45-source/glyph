@@ -12,6 +12,15 @@ NULL
 
 #' Set theme tokens
 #'
+#' @description Sets the plot's design tokens: fonts, colours, grid, border,
+#'   padding and facet strips.
+#'
+#'   Calls combine in order, and for each token the last call wins. A
+#'   `preset` sets every token, so it replaces tokens set by earlier calls;
+#'   tokens named in the same call as the preset, or in later calls, override
+#'   it. `theme_tokens()` never changes the title, subtitle or caption set
+#'   with [titles()], whichever is called first.
+#'
 #' @param spec A glyph_spec
 #' @param preset A named preset: "light" (default), "dark", "minimal",
 #'   "publication", "presentation". Presets set all tokens to coherent defaults.
@@ -45,6 +54,15 @@ NULL
 #'   mark_point() |>
 #'   theme_tokens(preset = "dark")
 #'
+#' # The last call wins: a dark preset with a border, then a larger font.
+#' # The preset keeps the titles set before it.
+#' glyph(mtcars, x = wt, y = mpg) |>
+#'   mark_point() |>
+#'   titles(title = "Motor Trend Cars", caption = "Source: mtcars") |>
+#'   theme_tokens(border = TRUE) |>         # replaced by the preset below
+#'   theme_tokens(preset = "dark", border = TRUE) |>
+#'   theme_tokens(font_size = 14)
+#'
 #' glyph(mtcars, x = wt, y = mpg) |>
 #'   mark_point() |>
 #'   theme_tokens(font = "IBM Plex Sans", bg = "#fafafa", grid = "y")
@@ -76,11 +94,16 @@ theme_tokens <- function(spec,
     cli::cli_abort('{.arg strip_weight} must be "normal", "bold", or a number from 100 to 900.')
   }
 
-  # Start from preset if given
+  # Start from preset if given. It sets every token but never the title,
+  # subtitle or caption, which belong to titles() (#69).
   if (!is.null(preset)) {
     preset <- match.arg(preset, c("light", "dark", "minimal",
                                    "publication", "presentation"))
+    old <- spec$theme
     spec$theme <- get_preset(preset)
+    for (nm in c("title", "subtitle", "caption")) {
+      if (!is.null(old[[nm]])) spec$theme[[nm]] <- old[[nm]]
+    }
   }
 
   # Override individual tokens

@@ -338,6 +338,33 @@ check_bandwidth <- function(bw) {
 
 # ---- Internal mark builder ---------------------------------------------------
 
+# The mark types the renderer draws (drawMark() in glyph.js).
+#' @noRd
+mark_types <- c("point", "bar", "line", "area", "rule", "text", "ribbon",
+                "link", "sina", "boxplot", "violin", "histogram", "polygon")
+
+# Stops with an error naming any mark whose type the renderer doesn't know,
+# such as a typo in a custom mark or a hand-edited spec (#55).
+#' @noRd
+check_mark_types <- function(marks, call = rlang::caller_env()) {
+  types <- vapply(marks, function(m) {
+    t <- m$type
+    if (is.character(t) && length(t) == 1 && !is.na(t)) t else NA_character_
+  }, character(1))
+  bad <- which(is.na(types) | !types %in% mark_types)
+  if (length(bad) == 0) return(invisible())
+  details <- vapply(bad, function(k) {
+    t <- marks[[k]]$type
+    if (is.null(t) || length(t) == 0) return(cli::format_inline("Mark {k} has no type."))
+    cli::format_inline("Mark {k} has type {.val {paste(format(t), collapse = ', ')}}.")
+  }, character(1))
+  cli::cli_abort(c(
+    "Unknown mark type.",
+    stats::setNames(details, rep("x", length(details))),
+    i = "Known types: {.val {mark_types}}."
+  ), call = call)
+}
+
 #' @noRd
 add_mark <- function(spec, type, quos, data, style, defaults = list(),
                      stat = NULL) {
