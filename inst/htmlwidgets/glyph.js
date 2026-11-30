@@ -313,7 +313,8 @@ function renderSpecInto(container, spec, opts) {
   // y title (#50, #51), none less than the theme's padding. Tick labels are
   // measured as drawn: the x labels on a first guess at the plot area, then
   // the y labels at the plot area's final height, which sets their ticks.
-  const header = headerLayout(theme);
+  const font = theme.font || "system-ui";
+  const header = headerLayout(theme, (text, size, weight) => textMetrics(svg, text, size, weight, font));
   const top0 = opts.pad ? opts.pad.top : Math.max(basePad, header.bottom ? header.bottom + 10 : 0);
   const topPad = top0 + (marginal && marginal.x ? H * marginalFrac : 0);
   const rightPad = basePad + (marginal && marginal.y ? W * marginalFrac : 0);
@@ -323,14 +324,15 @@ function renderSpecInto(container, spec, opts) {
     const show = Object.assign({ titles: true }, opts.axes);
     const xTitle = show.titles && spec.scales?.x?.label;
     const yTitle = show.titles && spec.scales?.y?.label;
+    const titleHeight = label => label ? textMetrics(svg, String(label), axisFont, 400, font).height : 0;
     const measure = (iw, ih) =>
       axisLabelExtents(svg, buildScales(spec, data, iw, ih, forced), iw, ih, theme, opts.axes);
     const guessW = Math.max(20, W - basePad - rightPad);
     let m = measure(guessW, Math.max(20, H - topPad - basePad));
     const bottom = Math.max(basePad,
-      (m.x ? m.x : 0) + (xTitle ? 4 + axisFont : 0) + 6 + header.captionH);
+      (m.x ? m.x : 0) + (xTitle ? 4 + titleHeight(xTitle) : 0) + 6 + header.captionH);
     m = measure(guessW, Math.max(20, H - topPad - bottom));
-    const left = Math.max(basePad, (m.y ? m.y : 0) + (yTitle ? 4 + axisFont * 1.2 : 0) + 4);
+    const left = Math.max(basePad, (m.y ? m.y : 0) + (yTitle ? 4 + titleHeight(yTitle) : 0) + 4);
     pad = { top: topPad, right: rightPad, bottom, left };
   }
   const plotArea = svg.append("g")
@@ -426,7 +428,7 @@ function renderSpecInto(container, spec, opts) {
       svg.append("text")
         .attr("class", "glyph-caption")
         .attr("x", pad.left + innerW)
-        .attr("y", H - 4 - header.captionSize * 0.25)
+        .attr("y", H - 4 - (header.caption.height - header.caption.ascent))
         .attr("text-anchor", "end")
         .attr("font-family", theme.font || "system-ui")
         .attr("font-size", header.captionSize)
@@ -474,26 +476,52 @@ function renderSpecInto(container, spec, opts) {
   return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection };
 }
 
+// The ascent (above the baseline) and height of `text` in a font, measured
+// in `svg` as drawn. Fonts differ a lot here: Segoe UI, Windows' system-ui,
+// reaches about 1.08 em above the baseline where most fonts reach 0.9, so
+// text around the plot is placed by these rather than by its font size. A
+// page that doesn't lay the text out (a hidden widget) gets an estimate.
+function textMetrics(svg, text, size, weight, font) {
+  const t = svg.append("text").attr("visibility", "hidden")
+    .attr("font-family", font).attr("font-size", size).attr("font-weight", weight)
+    .text(text);
+  const m = glyphBox(t, size);
+  t.remove();
+  return m;
+}
+
 // The title and subtitle lines at the top of a plot, each with its font
-// size and baseline, where they end (`bottom`, 0 with neither), and the
-// caption's font size and the height it takes at the bottom (#51). The
-// subtitle and caption are smaller than the title.
-function headerLayout(theme) {
+// size, top, height and baseline, where they end (`bottom`, 0 with
+// neither), and the caption's font size, ascent and height and the room it
+// takes at the bottom (#51). The subtitle and caption are smaller than the
+// title. `measure(text, size, weight)` gives a line's ascent and height
+// (textMetrics()).
+function headerLayout(theme, measure) {
   const fontSize = theme.font_size || 12;
   const titleSize = fontSize * (theme.title_size || 1.4);
   const lines = [];
   let y = 4;
   const add = (text, size, weight, cls) => {
     if (!text) return;
-    if (lines.length) y += 4;
-    lines.push({ text, size, weight, cls, baseline: y + size * 0.8 });
-    y += size * 1.05;
+    if (lines.length) y += 2;
+    const m = measure(String(text), size, weight);
+    lines.push({ text, size, weight, cls, top: y, height: m.height, baseline: y + m.ascent });
+    y += m.height;
   };
   add(theme.title, titleSize, 600, "glyph-title");
   add(theme.subtitle, Math.min(fontSize, titleSize * 0.85), 400, "glyph-subtitle");
   const captionSize = Math.min(fontSize * 0.85, titleSize * 0.7);
-  return { lines, bottom: lines.length ? y : 0, captionSize,
-           captionH: theme.caption ? Math.ceil(captionSize * 1.2) + 4 : 0 };
+  const caption = theme.caption ? measure(String(theme.caption), captionSize, 400) : { ascent: 0, height: 0 };
+  return { lines, bottom: lines.length ? y : 0, captionSize, caption,
+           captionH: theme.caption ? Math.ceil(caption.height) + 4 : 0 };
+}
+
+// The ascent and height of a text element as drawn, before any transform
+// (see textMetrics()), or an estimate where the page doesn't lay it out.
+function glyphBox(textSel, size) {
+  let b = null;
+  try { b = textSel.node().getBBox(); } catch (e) { b = null; }
+  return b && b.height ? { ascent: -b.y, height: b.height } : { ascent: size * 0.8, height: size * 1.05 };
 }
 
 // How far tick labels reach from their axis line: left of a y axis or below
@@ -1005,7 +1033,11 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   const xTitleH = xLabel ? Math.ceil(axisFont * 1.2) + 6 : 0;
   const yTitleW = yLabel ? Math.ceil(axisFont * 1.2) + 6 : 0;
   // The title and subtitle above the grid, the caption below it (#51).
-  const header = headerLayout(theme);
+  const measureSvg = d3.select(container).append("svg")
+    .style("position", "absolute").style("visibility", "hidden").attr("width", 10).attr("height", 10);
+  const header = headerLayout(theme, (text, size, weight) =>
+    textMetrics(measureSvg, text, size, weight, theme.font || "system-ui"));
+  measureSvg.remove();
   const titleH = header.bottom ? Math.ceil(header.bottom) + 6 : 0;
   const captionH = header.captionH;
   const topBand = topStrips.length ? stripH + 1 : 0;
@@ -1116,9 +1148,9 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     wrap.append("div").attr("class", line.cls === "glyph-title" ? "glyph-facet-title" : "glyph-facet-subtitle")
       .call(textStyle)
       .style("left", "0px").style("width", `${W}px`).style("text-align", "center")
-      .style("top", `${line.baseline - line.size * 0.95}px`)
+      .style("top", `${line.top}px`)
       .style("font-size", `${line.size}px`)
-      .style("line-height", 1.15)
+      .style("line-height", `${line.height}px`)
       .style("font-weight", line.weight)
       .text(line.text);
   });
@@ -1126,6 +1158,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     wrap.append("div").attr("class", "glyph-facet-caption").call(textStyle)
       .style("right", `${W - right}px`).style("bottom", "2px").style("text-align", "right")
       .style("font-size", `${header.captionSize}px`)
+      .style("line-height", `${header.caption.height}px`)
       .style("opacity", 0.8)
       .text(theme.caption);
   }
@@ -1298,14 +1331,17 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
     // The title sits just below the tick labels (#50).
     const xLabel = scaleSpecs?.x?.label;
     if (xLabel && show.titles) {
-      g.append("text")
+      const reach = labelReach(xG, "x", fontSize);
+      const title = g.append("text")
         .attr("class", "axis-title axis-title-x")
-        .attr("x", w / 2).attr("y", h + labelReach(xG, "x", fontSize) + 4 + fontSize * 0.8)
+        .attr("x", w / 2)
         .attr("text-anchor", "middle")
         .attr("font-family", font)
         .attr("font-size", fontSize)
         .attr("fill", fg)
         .text(xLabel);
+      // Its top (the font's ascent above the baseline) 4px under the labels.
+      title.attr("y", h + reach + 4 + glyphBox(title, fontSize).ascent);
     }
   }
 
@@ -1326,15 +1362,19 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
     // The title sits just left of the widest tick label (#50).
     const yLabel = scaleSpecs?.y?.label;
     if (yLabel && show.titles) {
-      g.append("text")
+      const reach = labelReach(yG, "y", fontSize);
+      const title = g.append("text")
         .attr("class", "axis-title axis-title-y")
         .attr("transform", `rotate(-90)`)
-        .attr("x", -h / 2).attr("y", -(labelReach(yG, "y", fontSize) + 4 + fontSize * 0.25))
+        .attr("x", -h / 2)
         .attr("text-anchor", "middle")
         .attr("font-family", font)
         .attr("font-size", fontSize)
         .attr("fill", fg)
         .text(yLabel);
+      // Rotated, its descent side faces the labels: that edge 4px from them.
+      const m = glyphBox(title, fontSize);
+      title.attr("y", -(reach + 4 + (m.height - m.ascent)));
     }
   }
 }
