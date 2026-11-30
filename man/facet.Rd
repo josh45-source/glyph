@@ -22,7 +22,19 @@ expression (e.g. \code{factor(cyl)}), or \code{NULL}}
 \item{cols}{Column faceting variable: a bare column name, a computed
 expression, or \code{NULL}}
 
-\item{free_scales}{"none", "x", "y", "both"}
+\item{free_scales}{Which axes may vary between panels: "none" (the
+default), "x", "y" or "both". How they vary depends on the layout:
+\itemize{
+\item In a grid (both \code{rows} and \code{cols}), as in ggplot2's \code{facet_grid()},
+a free y axis is shared along each row and a free x axis down each
+column. With "y", every row gets its own y scale and its tick labels
+appear on the left column only; with "x", every column gets its own
+x scale, labelled on the bottom row only; "both" does both. An empty
+panel uses its row's and column's scales.
+\item With one faceting variable (\code{rows} or \code{cols} alone, or \code{wrap}), as in
+ggplot2's \code{facet_wrap()}, each panel's free axis is its own and every
+panel labels it.
+}}
 
 \item{wrap}{If only one variable, wrap into a grid with this many columns}
 
@@ -67,6 +79,12 @@ p |> facet(rows = cyl, cols = gear)
 
 # One variable: panels wrap, with labels on top.
 p |> facet(cols = cyl, wrap = 3)
+
+# Free y in a grid: one y scale per row, shared by that row's panels.
+p |> facet(rows = cyl, cols = gear, free_scales = "y")
+
+# Free y with one variable: every panel has its own y scale.
+p |> facet(cols = cyl, free_scales = "y")
 
 # Relabel some values with a named vector. 8 keeps its own label.
 p |> facet(cols = cyl, labeller = c("4" = "Four cylinders", "6" = "Six cylinders"))

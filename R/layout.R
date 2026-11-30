@@ -141,7 +141,17 @@ inset <- function(spec, inset, position = "top-right") {
 #'   expression (e.g. \code{factor(cyl)}), or \code{NULL}
 #' @param cols Column faceting variable: a bare column name, a computed
 #'   expression, or \code{NULL}
-#' @param free_scales "none", "x", "y", "both"
+#' @param free_scales Which axes may vary between panels: "none" (the
+#'   default), "x", "y" or "both". How they vary depends on the layout:
+#'   * In a grid (both `rows` and `cols`), as in ggplot2's `facet_grid()`,
+#'     a free y axis is shared along each row and a free x axis down each
+#'     column. With "y", every row gets its own y scale and its tick labels
+#'     appear on the left column only; with "x", every column gets its own
+#'     x scale, labelled on the bottom row only; "both" does both. An empty
+#'     panel uses its row's and column's scales.
+#'   * With one faceting variable (`rows` or `cols` alone, or `wrap`), as in
+#'     ggplot2's `facet_wrap()`, each panel's free axis is its own and every
+#'     panel labels it.
 #' @param wrap If only one variable, wrap into a grid with this many columns
 #' @param labeller The labels shown in the strips, similar to
 #'   `ggplot2::labeller()`. One of:
@@ -165,6 +175,12 @@ inset <- function(spec, inset, position = "top-right") {
 #'
 #' # One variable: panels wrap, with labels on top.
 #' p |> facet(cols = cyl, wrap = 3)
+#'
+#' # Free y in a grid: one y scale per row, shared by that row's panels.
+#' p |> facet(rows = cyl, cols = gear, free_scales = "y")
+#'
+#' # Free y with one variable: every panel has its own y scale.
+#' p |> facet(cols = cyl, free_scales = "y")
 #'
 #' # Relabel some values with a named vector. 8 keeps its own label.
 #' p |> facet(cols = cyl, labeller = c("4" = "Four cylinders", "6" = "Six cylinders"))
