@@ -22,22 +22,16 @@ dependencies.
 
 ## Test environments
 
+* local Windows 11, R 4.6.1
+* win-builder, R devel (2026-11-17 r90926 ucrt)
 * GitHub Actions, `R CMD check` on every pull request:
   * macOS (macos-latest), R release
   * Windows (windows-latest), R release
   * Ubuntu 24.04 (ubuntu-latest), R devel, R release and R oldrel-1
-* local Ubuntu 24.04, R 4.3.3
-* win-builder, R devel: [to be filled in]
 
 ## R CMD check results
 
 0 errors | 0 warnings | 0 notes
-
-The local check had no network access and no qpdf, chromote or LaTeX, so it
-showed only notes and a warning about those ("unable to verify current
-time", "Package suggested but not available for checking: 'chromote'", and
-"'qpdf' is needed for checks on size reduction of PDFs"), and it did not
-build the PDF manual.
 
 ## Tests
 
