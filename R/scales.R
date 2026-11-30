@@ -5,9 +5,24 @@
 #'   aesthetic is the channel (such as `"x"` or `"color"`) and the type is
 #'   how values are mapped (such as `"log"` or `"time"`). [scale_color()],
 #'   [scale_log()] and [scale_time()] are shortcuts for common cases.
+#'
+#'   Calls for the same aesthetic add up: each changes only the options it
+#'   is given and keeps the rest (see [set_scale()]).
 NULL
 
 #' Define a scale for an aesthetic channel
+#'
+#' @description Sets how an aesthetic (an axis, or colour) maps data to the
+#'   plot: its type, domain, colours, label, tick format and so on.
+#'
+#'   Calls for the same aesthetic add up. Each call changes only the options
+#'   it is given and keeps the others from earlier calls; for an option given
+#'   again, the last call wins. An option left out is never reset to its
+#'   default, so `set_scale("y", reverse = TRUE)` followed by
+#'   `set_scale("y", label = "Miles per gallon")` keeps the axis reversed. The
+#'   shortcuts [scale_color()], [scale_log()] and [scale_time()] work the same
+#'   way. To drop an option set earlier, give it again as `NULL` (for
+#'   `domain`, `range`, `label`, `format` or `base`) or as its default.
 #'
 #' @param spec A glyph_spec
 #' @param aesthetic Which channel: "x", "y", "color", "size", "shape", "alpha"
@@ -82,6 +97,14 @@ NULL
 #'   set_scale("x", format = "%Y") |>
 #'   set_scale("y", format = ".1%")
 #'
+#' # Calls add up: a label, then a palette, then a format, all kept.
+#' glyph(mtcars, x = wt, y = mpg) |>
+#'   mark_point(color = factor(cyl)) |>
+#'   set_scale("color", label = "Cylinders") |>
+#'   scale_color("Set2") |>
+#'   set_scale("y", reverse = TRUE) |>
+#'   set_scale("y", label = "Miles per gallon")
+#'
 #' # No padding: the axes end at the data's minimum and maximum.
 #' glyph(mtcars, x = wt, y = mpg) |>
 #'   mark_point() |>
@@ -106,19 +129,29 @@ set_scale <- function(spec, aesthetic, type = "auto",
   }
   if (identical(aesthetic, "color") && !is.null(range)) range <- color_range(range)
 
-  sc <- list(
+  # Only the options the caller gave change the scale (#75); the others keep
+  # what earlier calls set, or their defaults for a new scale.
+  given <- c(type = !missing(type), domain = !missing(domain), range = !missing(range),
+             nice = !missing(nice), zero = !missing(zero), reverse = !missing(reverse),
+             label = !missing(label), format = !missing(format), base = !missing(base),
+             expand = !missing(expand))
+  values <- list(type = type, domain = domain, range = range, nice = nice, zero = zero,
+                 reverse = reverse, label = label, format = format, base = base,
+                 expand = expand)
+  sc <- spec$scales[[aesthetic]] %||% list(
     aesthetic = aesthetic,
-    type      = type,
-    domain    = domain,
-    range     = range,
-    nice      = nice,
-    zero      = zero,
-    reverse   = reverse,
-    label     = label,
-    format    = format,
-    base      = base,
-    expand    = expand
+    type      = "auto",
+    domain    = NULL,
+    range     = NULL,
+    nice      = TRUE,
+    zero      = FALSE,
+    reverse   = FALSE,
+    label     = NULL,
+    format    = NULL,
+    base      = NULL,
+    expand    = 0.05
   )
+  sc[names(given)[given]] <- values[given]
 
   spec$scales[[aesthetic]] <- sc
   spec
@@ -130,20 +163,26 @@ set_scale <- function(spec, aesthetic, type = "auto",
 #' @param spec A glyph_spec
 #' @param palette A palette name, such as "Tableau10" (the default), "Set2",
 #'   "Blues" or "Viridis" (see [color_palettes()]), or a vector of colours.
-#'   Colour is always discrete; see `range` in [set_scale()].
+#'   Colour is always discrete; see `range` in [set_scale()]. Left out, the
+#'   colour scale keeps the palette set by an earlier call.
 #' @param ... Additional arguments passed to \code{set_scale()}
 #' @return Modified \code{glyph_spec} object
 #' @export
 scale_color <- function(spec, palette = "Tableau10", ...) {
+  # A palette left out keeps an earlier one (#75).
+  if (missing(palette)) return(set_scale(spec, "color", ...))
   set_scale(spec, "color", range = palette, ...)
 }
 
 #' @describeIn scales Log-transform an axis
 #' @param aesthetic Which channel: "x", "y", "color", "size", "shape", "alpha"
-#' @param base Log base (default 10)
+#' @param base Log base (default 10). Left out, the scale keeps a base set by
+#'   an earlier call.
 #' @return Modified \code{glyph_spec} object
 #' @export
 scale_log <- function(spec, aesthetic = "y", base = 10, ...) {
+  # A base left out keeps an earlier one (#75).
+  if (missing(base)) return(set_scale(spec, aesthetic, type = "log", ...))
   set_scale(spec, aesthetic, type = "log", base = base, ...)
 }
 

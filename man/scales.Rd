@@ -18,13 +18,15 @@ scale_time(spec, aesthetic = "x", ...)
 
 \item{palette}{A palette name, such as "Tableau10" (the default), "Set2",
 "Blues" or "Viridis" (see \code{\link[=color_palettes]{color_palettes()}}), or a vector of colours.
-Colour is always discrete; see \code{range} in \code{\link[=set_scale]{set_scale()}}.}
+Colour is always discrete; see \code{range} in \code{\link[=set_scale]{set_scale()}}. Left out, the
+colour scale keeps the palette set by an earlier call.}
 
 \item{...}{Additional arguments passed to \code{set_scale()}}
 
 \item{aesthetic}{Which channel: "x", "y", "color", "size", "shape", "alpha"}
 
-\item{base}{Log base (default 10)}
+\item{base}{Log base (default 10). Left out, the scale keeps a base set by
+an earlier call.}
 }
 \value{
 Modified \code{glyph_spec} object
@@ -39,6 +41,9 @@ set with one function, \verb{set_scale(<aesthetic>, <type>, ...)}, where the
 aesthetic is the channel (such as \code{"x"} or \code{"color"}) and the type is
 how values are mapped (such as \code{"log"} or \code{"time"}). \code{\link[=scale_color]{scale_color()}},
 \code{\link[=scale_log]{scale_log()}} and \code{\link[=scale_time]{scale_time()}} are shortcuts for common cases.
+
+Calls for the same aesthetic add up: each changes only the options it
+is given and keeps the rest (see \code{\link[=set_scale]{set_scale()}}).
 }
 \section{Functions}{
 \itemize{

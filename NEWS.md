@@ -25,6 +25,14 @@
 
 ## Bug fixes
 
+* Scale calls for the same aesthetic add up instead of replacing each other
+  (#75). `set_scale()`, `scale_color()`, `scale_log()` and `scale_time()`
+  change only the options they are given and keep the rest, so
+  `scale_color("Set2")` after `set_scale("color", label = "Cylinders")` keeps
+  the label, and `set_scale("y", reverse = TRUE)` followed by
+  `set_scale("y", label = "mpg")` keeps the axis reversed. For an option
+  given again, the last call wins; giving it as `NULL` drops it.
+
 * A colour mapping draws a legend (#73). glyph drew one only with
   `selection(type = "legend")`, so `mark_point(color = factor(cyl))` showed
   colours with no key. The legend is titled with the colour scale's label

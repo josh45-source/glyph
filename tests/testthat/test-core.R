@@ -896,3 +896,50 @@ test_that("theme_tokens(legend =) places or removes the colour legend (#73)", {
   expect_error(theme_tokens(p, legend = "left"), '"right", "bottom" or "none"')
   expect_error(theme_tokens(p, legend = TRUE), '"right", "bottom" or "none"')
 })
+
+test_that("scale calls for the same aesthetic add up; only options given count (#75)", {
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl))
+  # The issue's example: a palette after a label keeps the label ...
+  a <- p |> set_scale("color", label = "Cylinders") |> scale_color("Set2")
+  expect_identical(a$scales$color$label, "Cylinders")
+  expect_identical(a$scales$color$range, "Set2")
+  # ... and in the other order too.
+  b <- p |> scale_color("Set2") |> set_scale("color", label = "Cylinders")
+  expect_identical(b$scales$color[c("label", "range")], a$scales$color[c("label", "range")])
+  # Defaults don't overwrite: a reversed axis stays reversed after a label.
+  y <- p |> set_scale("y", reverse = TRUE, format = ".1f", expand = 0, nice = FALSE) |>
+    set_scale("y", label = "mpg")
+  expect_true(y$scales$y$reverse)
+  expect_identical(y$scales$y$format, ".1f")
+  expect_identical(y$scales$y$expand, 0)
+  expect_false(y$scales$y$nice)
+  expect_identical(y$scales$y$label, "mpg")
+  # An option given again: the last call wins, even when it's the default.
+  expect_false((y |> set_scale("y", reverse = FALSE))$scales$y$reverse)
+  expect_identical((y |> set_scale("y", format = ",.0f"))$scales$y$format, ",.0f")
+  expect_identical((y |> set_scale("y", label = "Miles"))$scales$y$label, "Miles")
+  # NULL drops an option set earlier.
+  expect_null((y |> set_scale("y", format = NULL))$scales$y$format)
+  # The shortcuts merge the same way, and leave out what they're not given.
+  expect_identical((p |> scale_color("Dark2") |> scale_color(label = "Cyl"))$scales$color$range, "Dark2")
+  lg <- p |> set_scale("y", label = "mpg", zero = TRUE) |> scale_log("y", base = 2)
+  expect_identical(lg$scales$y[c("type", "base", "label", "zero")],
+                   list(type = "log", base = 2, label = "mpg", zero = TRUE))
+  expect_identical((lg |> scale_log("y"))$scales$y$base, 2)
+  tm <- p |> set_scale("x", format = "%Y", reverse = TRUE) |> scale_time("x")
+  expect_identical(tm$scales$x[c("type", "format", "reverse")], list(type = "time", format = "%Y", reverse = TRUE))
+  # Aesthetics don't share settings.
+  expect_false((p |> set_scale("y", reverse = TRUE) |> set_scale("x", label = "wt"))$scales$x$reverse)
+  # A new scale starts from the defaults, as before.
+  expect_identical(set_scale(p, "x")$scales$x,
+                   list(aesthetic = "x", type = "auto", domain = NULL, range = NULL, nice = TRUE,
+                        zero = FALSE, reverse = FALSE, label = NULL, format = NULL, base = NULL,
+                        expand = 0.05))
+  # What compile() sends keeps the merged settings.
+  sent <- compile(p |> set_scale("color", label = "Cylinders") |> scale_color("Set2") |>
+    set_scale("y", reverse = TRUE) |> set_scale("y", label = "mpg"))$spec$scales
+  expect_identical(sent$color$label, "Cylinders")
+  expect_identical(sent$color$range, "Set2")
+  expect_true(sent$y$reverse)
+  expect_identical(sent$y$label, "mpg")
+})
