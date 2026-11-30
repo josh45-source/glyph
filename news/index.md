@@ -35,6 +35,20 @@
 
 ### Bug fixes
 
+- Plots have padding around the data, so points at the data’s minimum
+  and maximum are no longer drawn on the axis lines and cut in half
+  ([\#66](https://github.com/josh45-source/glyph/issues/66)). This was
+  most visible in small facet panels. As in ggplot2, a quantitative or
+  date axis reaches 5% of the data’s range past each end before it is
+  rounded to nice values (in log space on a log scale). Bars, areas and
+  histograms still start flush at zero, and facet and
+  [`compose()`](https://josh45-source.github.io/glyph/reference/compose.md)
+  panels that share an axis still line up. `set_scale(expand =)` sets
+  the amount: `set_scale("y", expand = 0)` turns it off for that axis. A
+  domain set with `set_scale(domain =)` is now used exactly as given: it
+  is neither padded nor rounded, so `domain = c(10, 35)` no longer
+  becomes 10 to 36.
+
 - `free_scales` in a grid facet (`rows` and `cols` both set) works as in
   ggplot2’s `facet_grid()`
   ([\#64](https://github.com/josh45-source/glyph/issues/64)). It freed

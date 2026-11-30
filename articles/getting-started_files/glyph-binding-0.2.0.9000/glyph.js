@@ -335,10 +335,12 @@ function renderSpecInto(container, spec, opts) {
     const markData = (mark.data && mark.data.values) || data;
 
     if (enc.x?.field) {
-      scales.x = scales.x || buildScale(enc.x, markData, [0, innerW], spec.scales?.x, forced.x, extents.x);
+      scales.x = scales.x || buildScale(enc.x, markData, [0, innerW], spec.scales?.x, forced.x, extents.x,
+                                        zeroBaseline(spec.marks, "x"));
     }
     if (enc.y?.field) {
-      scales.y = scales.y || buildScale(enc.y, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y);
+      scales.y = scales.y || buildScale(enc.y, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y,
+                                        zeroBaseline(spec.marks, "y"));
     }
     if (enc.x2?.field && !scales.x) {
       scales.x = buildScale(enc.x2, markData, [0, innerW], spec.scales?.x, forced.x);
@@ -347,13 +349,9 @@ function renderSpecInto(container, spec, opts) {
       scales.y = buildScale(enc.y2, markData, [innerH, 0], spec.scales?.y, forced.y);
     }
     // Ribbon marks map y_min/y_max instead of a plain y; build the y-scale
-    // from the combined extent of both fields.
+    // from the combined extent of both fields (which markExtent() gives).
     if (!scales.y && enc.y_min?.field && enc.y_max?.field) {
-      const domain = forced.y || [
-        d3.min(markData, d => Math.min(+d[enc.y_min.field], +d[enc.y_max.field])),
-        d3.max(markData, d => Math.max(+d[enc.y_min.field], +d[enc.y_max.field]))
-      ];
-      scales.y = buildScale(enc.y_max, markData, [innerH, 0], spec.scales?.y, domain);
+      scales.y = buildScale(enc.y_max, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y);
     }
     if (enc.color?.field) {
       const unique = [...new Set(markData.map(d => d[enc.color.field]))];
@@ -461,6 +459,8 @@ function renderSpecInto(container, spec, opts) {
 
   function onSelectionChange(fn) { externalListener = fn; }
 
+  // The plot's scales, for tests and debugging.
+  plotArea.property("__glyphScales", scales);
   return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection };
 }
 
@@ -485,6 +485,11 @@ function getPanelField(panel, aesthetic) {
 
 // Computes a shared domain (per aesthetic) across a set of compiled panel
 // specs, for `shared_scales` (compose) / the inverse of `free_scales` (facet).
+// The domain is the panels' raw extent: buildScale() pads it, the same way in
+// every panel, so the panels still line up. Two flags go with it: `fixed`
+// when every panel's extent is a domain set with set_scale(), which is used
+// as given, and `zero` when any panel's marks start from zero on this axis
+// (see zeroBaseline()).
 function computeSharedDomains(panels, sharedAxes) {
   if (!sharedAxes) return {};
   const wantX = sharedAxes === true || sharedAxes === "both" || sharedAxes === "x";
@@ -494,20 +499,19 @@ function computeSharedDomains(panels, sharedAxes) {
   // Every mark of every panel contributes, using the mark's own rows (which
   // carry computed columns and statistical summaries) when it has them.
   // A numeric domain set with set_scale() stands in for the panel's data.
-  const panelExtent = (p, axis) => {
+  const setDomain = (p, axis) => {
     const domain = p.scales?.[axis]?.domain;
-    if (Array.isArray(domain) && domain.length === 2 && domain.every(Number.isFinite)) return domain;
-    return unionExtents((p.marks || []).map(m =>
-      markExtent(m, (m.data && m.data.values) || p.data?.values || [], axis)));
+    return Array.isArray(domain) && domain.length === 2 && domain.every(Number.isFinite) ? domain : null;
   };
+  const panelExtent = (p, axis) => setDomain(p, axis) || unionExtents((p.marks || []).map(m =>
+    markExtent(m, (m.data && m.data.values) || p.data?.values || [], axis)));
 
-  if (wantX) {
-    const ext = unionExtents(panels.map(p => panelExtent(p, "x")));
-    if (ext) out.x = ext;
-  }
-  if (wantY) {
-    const ext = unionExtents(panels.map(p => panelExtent(p, "y")));
-    if (ext) out.y = ext;
+  for (const axis of [wantX && "x", wantY && "y"].filter(Boolean)) {
+    const ext = unionExtents(panels.map(p => panelExtent(p, axis)));
+    if (!ext) continue;
+    ext.fixed = panels.every(p => setDomain(p, axis));
+    ext.zero = panels.some(p => zeroBaseline(p.marks, axis));
+    out[axis] = ext;
   }
   return out;
 }
@@ -553,6 +557,19 @@ function markExtent(mark, data, axis) {
   const nums = vals.filter(v => v !== null && v !== undefined && v !== "" && isFinite(+v)).map(Number);
   if (nums.length === 0) return null;
   return d3.extent(nums);
+}
+
+// Whether some mark starts from zero on this axis (bars and areas on y, a
+// histogram's counts), so that padding (see padDomain()) stops at zero and
+// they sit flush on the axis. markExtent() includes the zero.
+function zeroBaseline(marks, axis) {
+  if (axis !== "y") return false;
+  return (marks || []).some(m => {
+    if (m.stat && m.stat.type === "histogram") return true;
+    const enc = m.encoding || {};
+    return (m.type === "bar" || m.type === "area") && !!enc.y?.field &&
+      enc.y.type !== "nominal" && enc.y.type !== "ordinal";
+  });
 }
 
 function unionExtents(extents) {
@@ -681,7 +698,8 @@ function positionScales(spec, forced) {
     const mark = marks.find(m => m.encoding?.[axis]?.field);
     if (mark) {
       out[axis] = buildScale(mark.encoding[axis], (mark.data && mark.data.values) || data,
-        axis === "x" ? [0, 360] : [180, 0], spec.scales?.[axis], forced[axis], extent);
+        axis === "x" ? [0, 360] : [180, 0], spec.scales?.[axis], forced[axis], extent,
+        zeroBaseline(marks, axis));
     }
   }
   return out;
@@ -985,12 +1003,39 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
 
 // ---- Scale builder ----------------------------------------------------------
 
+// Pads a domain that comes from the data by `expand` (a fraction of its
+// range, 0.05 unless set_scale(expand =) says otherwise) on each side, as
+// ggplot2 does, so marks at the data's minimum and maximum aren't drawn on
+// the axis lines. `transform` and `inverse` give the space to pad in (log
+// space for a log scale). With a zero `baseline`, an end at zero stays at
+// zero, so bars, areas and histograms start flush on the axis.
+function padDomain(domain, expand, baseline, transform, inverse) {
+  if (!(expand > 0)) return domain;
+  const t = transform || (v => v), inv = inverse || (v => v);
+  const lo = t(domain[0]), hi = t(domain[1]);
+  const pad = (hi - lo) * expand;
+  if (!(pad > 0) || !isFinite(pad)) return domain;
+  return [
+    baseline && domain[0] === 0 ? 0 : inv(lo - pad),
+    baseline && domain[1] === 0 ? 0 : inv(hi + pad)
+  ];
+}
+
 // `dataExtent`, when given, is the range of values every mark draws on this
 // axis (see markExtent); it replaces the extent of `field` in `data` alone.
-function buildScale(encoding, data, range, scaleOpts, forcedDomain, dataExtent) {
+// `baseline` says whether a mark starts from zero on this axis
+// (zeroBaseline()). A domain from the data is padded (padDomain()), once,
+// and then rounded with nice(); a domain set with set_scale() is used
+// exactly as given. A shared domain (`forcedDomain`, see
+// computeSharedDomains()) carries its own flags.
+function buildScale(encoding, data, range, scaleOpts, forcedDomain, dataExtent, baseline) {
   const field = encoding.field;
   const type = encoding.type;
   const opts = scaleOpts || {};
+  const fixed = forcedDomain ? !!forcedDomain.fixed : !!opts.domain;
+  const expand = fixed ? 0 : (opts.expand ?? 0.05);
+  const nice = opts.nice !== false && !fixed;
+  if (forcedDomain) baseline = !!forcedDomain.zero;
 
   if (type === "quantitative") {
     let domain = forcedDomain || opts.domain || dataExtent || d3.extent(data, d => +d[field]);
@@ -998,19 +1043,28 @@ function buildScale(encoding, data, range, scaleOpts, forcedDomain, dataExtent) 
       domain = [0, 1];
     }
     if (domain[0] === domain[1]) domain = [domain[0] - 1, domain[1] + 1];
-    if (opts.zero) domain = [Math.min(0, domain[0]), Math.max(0, domain[1])];
 
     if (opts.type === "log") {
       const base = opts.base || 10;
-      const safeDomain = [Math.max(domain[0], 1e-6), Math.max(domain[1], 1e-6 + 1)];
+      const zeroed = opts.zero ? [Math.min(0, domain[0]), Math.max(0, domain[1])] : domain;
+      let safeDomain = [Math.max(zeroed[0], 1e-6), Math.max(zeroed[1], 1e-6 + 1)];
+      safeDomain = padDomain(safeDomain, expand, false, Math.log, Math.exp);
       const s = d3.scaleLog().base(base).domain(safeDomain).range(range);
-      return opts.nice !== false ? s.nice() : s;
+      return nice ? s.nice() : s;
     }
     if (opts.type === "sqrt") {
-      return d3.scaleSqrt().domain(domain).range(range);
+      // Padded in square-root space, never below zero for values that aren't.
+      const root = v => Math.sign(v) * Math.sqrt(Math.abs(v));
+      const padded = padDomain(domain, expand, baseline, root, v => Math.sign(v) * v * v);
+      if (domain[0] >= 0) padded[0] = Math.max(0, padded[0]);
+      const zeroed = opts.zero ? [Math.min(0, padded[0]), Math.max(0, padded[1])] : padded;
+      return d3.scaleSqrt().domain(zeroed).range(range);
     }
 
-    if (opts.nice !== false) {
+    domain = padDomain(domain, expand, baseline);
+    if (opts.zero) domain = [Math.min(0, domain[0]), Math.max(0, domain[1])];
+
+    if (nice) {
       return d3.scaleLinear().domain(domain).range(range).nice();
     }
     return d3.scaleLinear().domain(domain).range(range);
@@ -1022,8 +1076,9 @@ function buildScale(encoding, data, range, scaleOpts, forcedDomain, dataExtent) 
     let domain = (forcedDomain || opts.domain || dataExtent || d3.extent(data, d => d[field])).map(v => +v);
     if (!(isFinite(domain[0]) && isFinite(domain[1]))) domain = [0, 864e5];
     if (domain[0] === domain[1]) domain = [domain[0] - 864e5, domain[1] + 864e5];
+    domain = padDomain(domain, expand, false);
     const s = d3.scaleUtc().domain(domain).range(range);
-    return opts.nice !== false ? s.nice() : s;
+    return nice ? s.nice() : s;
   }
 
   if (type === "nominal" || type === "ordinal") {
