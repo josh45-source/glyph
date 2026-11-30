@@ -80,7 +80,17 @@ they still line up.}
 Modified glyph_spec
 }
 \description{
-Define a scale for an aesthetic channel
+Sets how an aesthetic (an axis, or colour) maps data to the
+plot: its type, domain, colours, label, tick format and so on.
+
+Calls for the same aesthetic add up. Each call changes only the options
+it is given and keeps the others from earlier calls; for an option given
+again, the last call wins. An option left out is never reset to its
+default, so \code{set_scale("y", reverse = TRUE)} followed by
+\code{set_scale("y", label = "Miles per gallon")} keeps the axis reversed. The
+shortcuts \code{\link[=scale_color]{scale_color()}}, \code{\link[=scale_log]{scale_log()}} and \code{\link[=scale_time]{scale_time()}} work the same
+way. To drop an option set earlier, give it again as \code{NULL} (for
+\code{domain}, \code{range}, \code{label}, \code{format} or \code{base}) or as its default.
 }
 \examples{
 glyph(mtcars, x = wt, y = mpg) |>
@@ -107,6 +117,14 @@ glyph(econ, x = date, y = rate) |>
   mark_line() |>
   set_scale("x", format = "\%Y") |>
   set_scale("y", format = ".1\%")
+
+# Calls add up: a label, then a palette, then a format, all kept.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point(color = factor(cyl)) |>
+  set_scale("color", label = "Cylinders") |>
+  scale_color("Set2") |>
+  set_scale("y", reverse = TRUE) |>
+  set_scale("y", label = "Miles per gallon")
 
 # No padding: the axes end at the data's minimum and maximum.
 glyph(mtcars, x = wt, y = mpg) |>
