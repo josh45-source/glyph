@@ -25,6 +25,22 @@
 
 ## Bug fixes
 
+* The y axis title no longer overlaps wide tick labels, and labels such as
+  "12,500" are no longer cut off at the left edge (#50). The left margin
+  fits the widest y tick label, with the title just outside it, and the x
+  title sits just below the x tick labels. This holds for presets with
+  larger text, such as `presentation`. `theme_tokens(padding =)` is now the
+  least room on each side rather than a fixed margin.
+
+* `titles(subtitle =, caption =)` are drawn (#51). The subtitle goes under
+  the title and the caption at the bottom right, under the plot area's
+  right edge, both smaller than the title. The plot area shrinks to make
+  room for them. A facet grid has them once, around the whole grid.
+
+* `theme_tokens(border = TRUE)` draws a border around the plot area, in the
+  theme's text colour, so it suits the dark preset too (#54). The
+  `publication` preset sets it. In a facet grid each panel gets one.
+
 * Plots have padding around the data, so points at the data's minimum and
   maximum are no longer drawn on the axis lines and cut in half (#66). This
   was most visible in small facet panels. As in ggplot2, a quantitative or

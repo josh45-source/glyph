@@ -800,3 +800,168 @@ test_that("axes leave room around the data, so no point sits on an axis line (#6
   expect_padded(sh[1, "x0"], sh[1, "x1"], mtcars$wt)
   expect_length(page_errors(s), 0)
 })
+
+# Boxes, in page coordinates, of what is drawn around each plot area in div
+# `id` (each facet or compose() panel; not an inset's): the svg, the plot area
+# (from its axis lines), the tick labels, the axis titles and the border.
+plot_boxes <- function(s, id, inset = FALSE) {
+  js(s, sprintf("(() => {
+    const box = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+    const all = sel => [...g.querySelectorAll(sel)].filter(e => e.textContent !== '').map(box);
+    let g;
+    return [...document.querySelectorAll('#%s .glyph-plot')].filter(p => !!p.closest('.glyph-inset') === %s).map(p => {
+      g = p;
+      const x = p.querySelector('.axis-x .domain'), y = p.querySelector('.axis-y .domain'), b = p.querySelector('.glyph-border');
+      const one = sel => { const e = p.querySelector(sel); return e ? box(e) : null; };
+      return { svg: box(p.ownerSVGElement), area: [box(x)[0], box(y)[1], box(x)[2], box(y)[3]],
+               ylabels: all('.axis-y .tick text'), xlabels: all('.axis-x .tick text'),
+               ytitle: one('.axis-title-y'), xtitle: one('.axis-title-x'),
+               border: b ? { box: box(b), stroke: b.getAttribute('stroke') } : null };
+    });
+  })()", id, tolower(inset)))
+}
+boxes_matrix <- function(l) do.call(rbind, lapply(l, unlist))
+
+test_that("the y title sits clear of the widest y tick label, and nothing is cut off (#50)", {
+  skip_if_no_browser()
+  # The issue's example: labels such as "12,500".
+  econ <- data.frame(
+    date = seq(as.Date("1967-07-01"), by = "month", length.out = 200),
+    unemploy = seq(2900, 15000, length.out = 200)
+  )
+  e <- glyph(econ, x = date, y = unemploy) |> mark_point()
+  s <- open_page(save_widgets(list(
+    plain = render(e),
+    presentation = render(e |> theme_tokens(preset = "presentation")),
+    dark = render(e |> theme_tokens(preset = "dark")),
+    composed = render(compose(e, glyph(mtcars, x = wt, y = mpg) |> mark_point())),
+    marginals = render(e |> marginals(x = "histogram")),
+    inset = render(e |> inset(e))
+  )), width = 700, height = 2700)
+
+  check <- function(p, what) {
+    yl <- boxes_matrix(p$ylabels)
+    xl <- boxes_matrix(p$xlabels)
+    svg <- unlist(p$svg)
+    # Tick labels inside the svg, left of the plot area.
+    expect_gte(min(yl[, 1]), svg[1] - 0.5, label = paste(what, "y labels' left"))
+    expect_lte(max(yl[, 3]), p$area[[1]], label = paste(what, "y labels' right"))
+    # The y title inside the svg and clear of the labels; the x title below
+    # the x labels.
+    yt <- unlist(p$ytitle)
+    expect_gte(yt[1], svg[1] - 0.5, label = paste(what, "y title's left"))
+    expect_lte(yt[3], min(yl[, 1]), label = paste(what, "y title's right"))
+    xt <- unlist(p$xtitle)
+    expect_gte(xt[2], max(xl[, 4]), label = paste(what, "x title's top"))
+    expect_lte(xt[4], svg[4] + 0.5, label = paste(what, "x title's bottom"))
+  }
+  for (id in c("plain", "presentation", "dark", "composed", "marginals", "inset")) {
+    for (p in plot_boxes(s, id)) check(p, id)
+  }
+  check(plot_boxes(s, "inset", inset = TRUE)[[1]], "the inset")
+  # The plot area makes room: its left edge moves right of the old fixed 40px.
+  expect_gt(plot_boxes(s, "plain")[[1]]$area[[1]] - plot_boxes(s, "plain")[[1]]$svg[[1]], 40)
+  expect_length(page_errors(s), 0)
+})
+
+test_that("a subtitle is drawn under the title and a caption at the bottom right (#51)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  tt <- function(x) titles(x, title = "Motor Trend Cars", subtitle = "Weight vs fuel efficiency", caption = "Source: mtcars")
+  s <- open_page(save_widgets(list(
+    single = render(p |> tt()),
+    dark = render(p |> theme_tokens(preset = "dark") |> tt()),
+    presentation = render(p |> theme_tokens(preset = "presentation") |> tt()),
+    marginals = render(p |> marginals(x = "histogram") |> tt()),
+    composed = render(compose(p |> tt(), p)),
+    grid = render(p |> facet(rows = cyl, cols = gear) |> tt()),
+    plain = render(p)
+  )), width = 700, height = 3200)
+
+  # The title, subtitle and caption in div `id`: their boxes and font sizes.
+  texts <- function(id) js(s, sprintf("(() => {
+    const root = document.getElementById('%s');
+    const get = sel => { const e = root.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect();
+      return { box: [b.left, b.top, b.right, b.bottom], size: parseFloat(getComputedStyle(e).fontSize), text: e.textContent }; };
+    return { title: get('.glyph-title, .glyph-facet-title'), subtitle: get('.glyph-subtitle, .glyph-facet-subtitle'),
+             caption: get('.glyph-caption, .glyph-facet-caption'),
+             widget: (b => [b.left, b.top, b.right, b.bottom])(root.querySelector('.html-widget').getBoundingClientRect()) };
+  })()", id))
+
+  check <- function(id, top_area, bottom_area, below) {
+    t <- texts(id)
+    expect_identical(t$title$text, "Motor Trend Cars")
+    expect_identical(t$subtitle$text, "Weight vs fuel efficiency")
+    expect_identical(t$caption$text, "Source: mtcars")
+    # Smaller than the title.
+    expect_lt(t$subtitle$size, t$title$size)
+    expect_lt(t$caption$size, t$title$size)
+    # Title, subtitle, then the plot area, without overlapping.
+    expect_lte(t$title$box[[4]], t$subtitle$box[[2]] + 0.5, label = paste(id, "title above subtitle"))
+    expect_lte(t$subtitle$box[[4]], top_area, label = paste(id, "subtitle above the plot"))
+    # The caption below everything else, inside the widget, with its right
+    # edge at the plot area's.
+    expect_gte(t$caption$box[[2]], below - 0.5, label = paste(id, "caption below the axis"))
+    expect_lte(t$caption$box[[4]], t$widget[[4]] + 0.5, label = paste(id, "caption inside"))
+    expect_equal(t$caption$box[[3]], bottom_area[3], tolerance = 2, label = paste(id, "caption's right"))
+  }
+  lowest <- function(p) max(c(boxes_matrix(p$xlabels)[, 4], unlist(p$xtitle)[4]))
+  for (id in c("single", "dark", "presentation", "marginals", "composed")) {
+    p <- plot_boxes(s, id)[[1]]
+    # With marginals, the strip above the plot sits under the subtitle too.
+    top <- js(s, sprintf("(() => { const m = document.querySelector('#%s .marginal-x');
+      return m ? m.getBoundingClientRect().top : null; })()", id)) %||% p$area[[2]]
+    check(id, top, unlist(p$area), lowest(p))
+  }
+  # A facet grid: above the column strips, below the x axis title.
+  g <- plot_boxes(s, "grid")
+  strips_top <- js(s, "Math.min(...[...document.querySelectorAll('#grid .glyph-strip-top')].map(e => e.getBoundingClientRect().top))")
+  x_title <- js(s, "document.querySelector('#grid .glyph-facet-axis-title-x').getBoundingClientRect().bottom")
+  check("grid", strips_top, unlist(g[[9]]$area), x_title)
+  # The plot area makes room: it's shorter than without titles.
+  height <- function(p) p$area[[4]] - p$area[[2]]
+  expect_lt(height(plot_boxes(s, "single")[[1]]), height(plot_boxes(s, "plain")[[1]]) - 20)
+  expect_null(texts("plain")$subtitle)
+  expect_null(texts("plain")$caption)
+  expect_length(page_errors(s), 0)
+})
+
+test_that("theme_tokens(border = TRUE) draws a border around the plot area (#54)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  s <- open_page(save_widgets(list(
+    on = render(p |> theme_tokens(border = TRUE)),
+    off = render(p |> theme_tokens(border = FALSE)),
+    default = render(p),
+    publication = render(p |> theme_tokens(preset = "publication")),
+    dark = render(p |> theme_tokens(preset = "dark", border = TRUE)),
+    facets = render(p |> facet(rows = cyl, cols = gear) |> theme_tokens(border = TRUE)),
+    composed = render(compose(p |> theme_tokens(border = TRUE), p)),
+    inset = render(p |> inset(p |> theme_tokens(border = TRUE)))
+  )), width = 700, height = 3600)
+
+  # A border on every panel, around its plot area, in the theme's text
+  # colour.
+  expect_border <- function(panels, colour) {
+    for (p in panels) {
+      expect_false(is.null(p$border))
+      expect_equal(unlist(p$border$box), unlist(p$area), tolerance = 1.5)
+      expect_identical(p$border$stroke, colour)
+    }
+  }
+  expect_border(plot_boxes(s, "on"), "#333333")
+  expect_border(plot_boxes(s, "publication"), "#333333")
+  expect_border(plot_boxes(s, "dark"), "#e0e0e0")
+  facets <- plot_boxes(s, "facets")
+  expect_length(facets, 9)
+  expect_border(facets, "#333333")
+  composed <- plot_boxes(s, "composed")
+  expect_border(composed[1], "#333333")
+  expect_null(composed[[2]]$border)
+  expect_border(plot_boxes(s, "inset", inset = TRUE), "#333333")
+  expect_null(plot_boxes(s, "inset")[[1]]$border)
+  # None unless set.
+  expect_null(plot_boxes(s, "off")[[1]]$border)
+  expect_null(plot_boxes(s, "default")[[1]]$border)
+  expect_length(page_errors(s), 0)
+})
