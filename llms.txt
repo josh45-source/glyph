@@ -165,6 +165,8 @@ Control how data maps to visual properties.
   [`scale_log()`](https://josh45-source.github.io/glyph/reference/scales.md)
   [`scale_time()`](https://josh45-source.github.io/glyph/reference/scales.md)
   : Scales
+- [`color_palettes()`](https://josh45-source.github.io/glyph/reference/color_palettes.md)
+  : Colour palettes
 
 ## Theming
 

@@ -45,7 +45,17 @@ set_scale(
 
 - range:
 
-  Explicit output range. For color: a palette name or vector.
+  Explicit output range. For `"color"`, the colours of the marks and the
+  legend: a palette name (see
+  [`color_palettes()`](https://josh45-source.github.io/glyph/reference/color_palettes.md);
+  case doesn't matter) or a vector of colours, as R names
+  (`"steelblue"`) or hex codes (`"#1b9e77"`), used in order and repeated
+  if there are more categories than colours. Colour is always discrete:
+  each category, or each distinct value of a numeric mapping, gets its
+  own colour, in factor level order (sorted values otherwise). A
+  sequential or diverging palette is sampled at that many evenly spaced
+  colours. Continuous colour scales (a gradient with a colour bar)
+  aren't supported yet.
 
 - nice:
 
@@ -59,7 +69,9 @@ set_scale(
 
 - reverse:
 
-  Reverse the scale
+  `TRUE` flips a position axis (`"x"` or `"y"`): y runs from the top
+  down, x from right to left. Brushing, zoom and selections work as
+  usual.
 
 - label:
 
@@ -67,7 +79,15 @@ set_scale(
 
 - format:
 
-  Format string for tick labels (e.g. "\$.2f", "%b %Y")
+  Format string for the tick labels of a position axis: a
+  [d3-format](https://d3js.org/d3-format) specifier on a numeric axis,
+  such as `",.0f"` (thousands separators, no decimals), `".1%"`
+  (percentages) or `"$,.2f"` (dollars), or a
+  [d3-time-format](https://d3js.org/d3-time-format) string on a date
+  axis, such as `"%Y"` or `"%b %Y"`.
+  [`compile()`](https://josh45-source.github.io/glyph/reference/compile.md)
+  stops with an error for a numeric format that d3 can't read. Tooltips
+  still show values as R prints them.
 
 - base:
 
@@ -98,6 +118,29 @@ glyph(mtcars, x = wt, y = mpg) |>
   set_scale("y", "linear", zero = TRUE, label = "Miles per gallon") |>
   set_scale("color", "ordinal", range = "Set2")
 #> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# A vector of colours, in order of the factor's levels.
+glyph(mtcars, x = wt, y = mpg) |>
+  mark_point(color = factor(cyl)) |>
+  scale_color(c("#1b9e77", "#d95f02", "#7570b3"))
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# Tick formats: a thousands separator on y, dollars on x, and a reversed
+# y axis.
+glyph(mtcars, x = hp * 100, y = disp * 10) |>
+  mark_point() |>
+  set_scale("x", format = "$,.0f") |>
+  set_scale("y", format = ",.0f", reverse = TRUE)
+#> <glyph_spec: 32 x 11, 1 mark(s)>
+
+# Years on a date axis.
+econ <- data.frame(date = seq(as.Date("1970-01-01"), by = "month", length.out = 240),
+                   rate = cumsum(rnorm(240)) / 100 + 0.05)
+glyph(econ, x = date, y = rate) |>
+  mark_line() |>
+  set_scale("x", format = "%Y") |>
+  set_scale("y", format = ".1%")
+#> <glyph_spec: 240 x 2, 1 mark(s)>
 
 # No padding: the axes end at the data's minimum and maximum.
 glyph(mtcars, x = wt, y = mpg) |>

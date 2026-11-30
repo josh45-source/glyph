@@ -24,7 +24,11 @@ scale_time(spec, aesthetic = "x", ...)
 
 - palette:
 
-  A named palette: "viridis", "Set2", "Tableau10", "Blues", etc.
+  A palette name, such as "Tableau10" (the default), "Set2", "Blues" or
+  "Viridis" (see
+  [`color_palettes()`](https://josh45-source.github.io/glyph/reference/color_palettes.md)),
+  or a vector of colours. Colour is always discrete; see `range` in
+  [`set_scale()`](https://josh45-source.github.io/glyph/reference/set_scale.md).
 
 - ...:
 
