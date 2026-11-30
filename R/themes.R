@@ -21,8 +21,13 @@ NULL
 #' @param fg Primary text/axis color
 #' @param accent Primary accent color (used for single-series marks)
 #' @param grid Grid line visibility: TRUE, FALSE, "x", "y"
-#' @param border Plot border: TRUE/FALSE
-#' @param padding Padding around the plot area in px
+#' @param border Plot border: `TRUE` draws a line around the plot area (each
+#'   panel's, in a facet grid) in the `fg` colour; `FALSE` draws none. The
+#'   `publication` preset sets it.
+#' @param padding Padding around the plot area in px: the least room left on
+#'   each side. A side gets more when it needs it, to fit the tick labels and
+#'   axis title on the left and bottom, the title and subtitle on top, and the
+#'   caption at the bottom.
 #' @param title_size Title font size multiplier (relative to font_size)
 #' @param strip_size Font size of facet strip labels in px. Follows
 #'   `font_size` (at 0.9 of it) unless set.
@@ -118,12 +123,23 @@ theme_tokens <- function(spec,
 }
 
 #' Add a title, subtitle, or caption
+#'
+#' @description The title and subtitle are centred above the plot and the
+#'   caption sits at its bottom right, under the right edge of the plot
+#'   area. The subtitle and caption are drawn smaller than the title, and the
+#'   plot area shrinks to make room for all three. A facet grid has them once,
+#'   around the whole grid.
 #' @param spec A glyph_spec
 #' @param title Main title
 #' @param subtitle Subtitle (below title)
 #' @param caption Caption (bottom of plot, for source attribution)
 #' @return Modified \code{glyph_spec} object with updated title metadata
 #' @export
+#' @examples
+#' glyph(mtcars, x = wt, y = mpg) |>
+#'   mark_point() |>
+#'   titles(title = "Motor Trend Cars", subtitle = "Weight vs fuel efficiency",
+#'          caption = "Source: mtcars")
 titles <- function(spec, title = NULL, subtitle = NULL, caption = NULL) {
   stopifnot(inherits(spec, "glyph_spec"))
   if (!is.null(title))    spec$theme$title    <- title

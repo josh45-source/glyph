@@ -272,8 +272,6 @@ function renderSpecInto(container, spec, opts) {
 
   const marginal = spec.layout && spec.layout.type === "marginals" ? spec.layout : null;
   const marginalFrac = marginal ? Math.max(0, Math.min(0.4, marginal.size ?? 0.15)) : 0;
-  const topPad = basePad + (marginal && marginal.x ? H * marginalFrac : 0);
-  const rightPad = basePad + (marginal && marginal.y ? W * marginalFrac : 0);
 
   let svg;
   if (opts.targetSvg) {
@@ -305,63 +303,47 @@ function renderSpecInto(container, spec, opts) {
     .attr("width", W).attr("height", H)
     .attr("fill", theme.bg || "#fff");
 
-  // A facet panel sets its own padding (see renderFacets()).
-  const pad = opts.pad || { top: topPad, right: rightPad, bottom: basePad, left: basePad };
+  const data = opts.data || spec.data?.values || [];
+  const forced = opts.forceDomain || {};
+
+  // --- Margins ---
+  // A facet panel sets its own (see renderFacets()). Otherwise the top makes
+  // room for the title and subtitle, the bottom for the x tick labels, the x
+  // title and the caption, and the left for the widest y tick label and the
+  // y title (#50, #51), none less than the theme's padding. Tick labels are
+  // measured as drawn: the x labels on a first guess at the plot area, then
+  // the y labels at the plot area's final height, which sets their ticks.
+  const font = theme.font || "system-ui";
+  const header = headerLayout(theme, (text, size, weight) => textMetrics(svg, text, size, weight, font));
+  const top0 = opts.pad ? opts.pad.top : Math.max(basePad, header.bottom ? header.bottom + 10 : 0);
+  const topPad = top0 + (marginal && marginal.x ? H * marginalFrac : 0);
+  const rightPad = basePad + (marginal && marginal.y ? W * marginalFrac : 0);
+  let pad = opts.pad;
+  if (!pad) {
+    const axisFont = (theme.font_size || 12) * 0.85;
+    const show = Object.assign({ titles: true }, opts.axes);
+    const xTitle = show.titles && spec.scales?.x?.label;
+    const yTitle = show.titles && spec.scales?.y?.label;
+    const titleHeight = label => label ? textMetrics(svg, String(label), axisFont, 400, font).height : 0;
+    const measure = (iw, ih) =>
+      axisLabelExtents(svg, buildScales(spec, data, iw, ih, forced), iw, ih, theme, opts.axes);
+    const guessW = Math.max(20, W - basePad - rightPad);
+    let m = measure(guessW, Math.max(20, H - topPad - basePad));
+    const bottom = Math.max(basePad,
+      (m.x ? m.x : 0) + (xTitle ? 4 + titleHeight(xTitle) : 0) + 6 + header.captionH);
+    m = measure(guessW, Math.max(20, H - topPad - bottom));
+    const left = Math.max(basePad, (m.y ? m.y : 0) + (yTitle ? 4 + titleHeight(yTitle) : 0) + 4);
+    pad = { top: topPad, right: rightPad, bottom, left };
+  }
   const plotArea = svg.append("g")
     .attr("class", "glyph-plot")
     .attr("transform", `translate(${pad.left}, ${pad.top})`);
 
-  const innerW = W - pad.left - pad.right;
-  const innerH = H - pad.top - pad.bottom;
-  const data = opts.data || spec.data?.values || [];
+  const innerW = Math.max(1, W - pad.left - pad.right);
+  const innerH = Math.max(1, H - pad.top - pad.bottom);
 
   // --- Build scales ---
-  // Each mark may carry its own resolved `data` (row records) distinct from
-  // the panel-level `data` above: the R side attaches this when a mapping is
-  // a computed expression (e.g. x = log(wt)), whose generated column only
-  // exists on that mark's data, or when rows were dropped for NA values in a
-  // mapped position aesthetic. Fall back to the shared panel data otherwise.
-  const scales = {};
-  const forced = opts.forceDomain || {};
-  // A quantitative position scale spans every mark's values, not just the
-  // first mark's, so a later mark (an outlier, a histogram bin, a wider
-  // second dataset) isn't drawn outside the axes.
-  const extents = {
-    x: unionExtents((spec.marks || []).map(m => markExtent(m, (m.data && m.data.values) || data, "x"))),
-    y: unionExtents((spec.marks || []).map(m => markExtent(m, (m.data && m.data.values) || data, "y")))
-  };
-  for (const mark of (spec.marks || [])) {
-    const enc = mark.encoding || {};
-    const markData = (mark.data && mark.data.values) || data;
-
-    if (enc.x?.field) {
-      scales.x = scales.x || buildScale(enc.x, markData, [0, innerW], spec.scales?.x, forced.x, extents.x,
-                                        zeroBaseline(spec.marks, "x"));
-    }
-    if (enc.y?.field) {
-      scales.y = scales.y || buildScale(enc.y, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y,
-                                        zeroBaseline(spec.marks, "y"));
-    }
-    if (enc.x2?.field && !scales.x) {
-      scales.x = buildScale(enc.x2, markData, [0, innerW], spec.scales?.x, forced.x);
-    }
-    if (enc.y2?.field && !scales.y) {
-      scales.y = buildScale(enc.y2, markData, [innerH, 0], spec.scales?.y, forced.y);
-    }
-    // Ribbon marks map y_min/y_max instead of a plain y; build the y-scale
-    // from the combined extent of both fields (which markExtent() gives).
-    if (!scales.y && enc.y_min?.field && enc.y_max?.field) {
-      scales.y = buildScale(enc.y_max, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y);
-    }
-    if (enc.color?.field) {
-      const unique = [...new Set(markData.map(d => d[enc.color.field]))];
-      scales.color = d3.scaleOrdinal(d3.schemeTableau10).domain(unique);
-    }
-    if (enc.size?.field) {
-      const ext = d3.extent(markData, d => +d[enc.size.field]);
-      scales.size = d3.scaleLinear().domain(ext).range([3, 20]);
-    }
-  }
+  const scales = buildScales(spec, data, innerW, innerH, forced);
 
   // --- Draw grid ---
   if (theme.grid !== false) {
@@ -370,6 +352,19 @@ function renderSpecInto(container, spec, opts) {
 
   // --- Draw axes ---
   drawAxes(plotArea, scales, innerW, innerH, theme, spec.scales, opts.axes);
+
+  // --- Border (#54) ---
+  // Around the plot area, in the theme's text colour, under the marks.
+  if (theme.border === true) {
+    plotArea.append("rect")
+      .attr("class", "glyph-border")
+      .attr("width", innerW).attr("height", innerH)
+      .attr("fill", "none")
+      .attr("stroke", theme.fg || "#333")
+      .attr("stroke-width", 1)
+      .attr("shape-rendering", "crispEdges")
+      .attr("pointer-events", "none");
+  }
 
   // --- Crossfilter plumbing ---
   let externalListener = null;
@@ -413,24 +408,41 @@ function renderSpecInto(container, spec, opts) {
     drawLegend(svg, scales.color, legendSel, markRegistry, W, basePad, theme, spec.scales?.color?.label, report);
   }
 
-  // --- Draw titles ---
-  if (theme.title) {
-    svg.append("text")
-      .attr("x", W / 2)
-      .attr("y", 20)
-      .attr("text-anchor", "middle")
-      .attr("font-family", theme.font || "system-ui")
-      .attr("font-size", (theme.font_size || 12) * (theme.title_size || 1.4))
-      .attr("font-weight", 600)
-      .attr("fill", theme.fg || "#333")
-      .text(theme.title);
+  // --- Titles (#51) ---
+  // The title and subtitle centred at the top, the caption at the bottom
+  // right, under the plot area's right edge.
+  if (!opts.pad) {
+    header.lines.forEach(line => {
+      svg.append("text")
+        .attr("class", line.cls)
+        .attr("x", W / 2)
+        .attr("y", line.baseline)
+        .attr("text-anchor", "middle")
+        .attr("font-family", theme.font || "system-ui")
+        .attr("font-size", line.size)
+        .attr("font-weight", line.weight)
+        .attr("fill", theme.fg || "#333")
+        .text(line.text);
+    });
+    if (theme.caption) {
+      svg.append("text")
+        .attr("class", "glyph-caption")
+        .attr("x", pad.left + innerW)
+        .attr("y", H - 4 - (header.caption.height - header.caption.ascent))
+        .attr("text-anchor", "end")
+        .attr("font-family", theme.font || "system-ui")
+        .attr("font-size", header.captionSize)
+        .attr("fill", theme.fg || "#333")
+        .attr("fill-opacity", 0.8)
+        .text(theme.caption);
+    }
   }
 
   // --- Marginals ---
   if (marginal) {
     const fields = { x: getPanelField(spec, "x"), y: getPanelField(spec, "y") };
     drawMarginals(svg, scales, data, marginal, theme, fields, {
-      basePad, topPad, rightPad, innerW, innerH, W, H
+      left: pad.left, top0, topPad, basePad, rightPad, innerW
     });
   }
 
@@ -462,6 +474,139 @@ function renderSpecInto(container, spec, opts) {
   // The plot's scales, for tests and debugging.
   plotArea.property("__glyphScales", scales);
   return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection };
+}
+
+// The ascent (above the baseline) and height of `text` in a font, measured
+// in `svg` as drawn. Fonts differ a lot here: Segoe UI, Windows' system-ui,
+// reaches about 1.08 em above the baseline where most fonts reach 0.9, so
+// text around the plot is placed by these rather than by its font size. A
+// page that doesn't lay the text out (a hidden widget) gets an estimate.
+function textMetrics(svg, text, size, weight, font) {
+  const t = svg.append("text").attr("visibility", "hidden")
+    .attr("font-family", font).attr("font-size", size).attr("font-weight", weight)
+    .text(text);
+  const m = glyphBox(t, size);
+  t.remove();
+  return m;
+}
+
+// The title and subtitle lines at the top of a plot, each with its font
+// size, top, height and baseline, where they end (`bottom`, 0 with
+// neither), and the caption's font size, ascent and height and the room it
+// takes at the bottom (#51). The subtitle and caption are smaller than the
+// title. `measure(text, size, weight)` gives a line's ascent and height
+// (textMetrics()).
+function headerLayout(theme, measure) {
+  const fontSize = theme.font_size || 12;
+  const titleSize = fontSize * (theme.title_size || 1.4);
+  const lines = [];
+  let y = 4;
+  const add = (text, size, weight, cls) => {
+    if (!text) return;
+    if (lines.length) y += 2;
+    const m = measure(String(text), size, weight);
+    lines.push({ text, size, weight, cls, top: y, height: m.height, baseline: y + m.ascent });
+    y += m.height;
+  };
+  add(theme.title, titleSize, 600, "glyph-title");
+  add(theme.subtitle, Math.min(fontSize, titleSize * 0.85), 400, "glyph-subtitle");
+  const captionSize = Math.min(fontSize * 0.85, titleSize * 0.7);
+  const caption = theme.caption ? measure(String(theme.caption), captionSize, 400) : { ascent: 0, height: 0 };
+  return { lines, bottom: lines.length ? y : 0, captionSize, caption,
+           captionH: theme.caption ? Math.ceil(caption.height) + 4 : 0 };
+}
+
+// The ascent and height of a text element as drawn, before any transform
+// (see textMetrics()), or an estimate where the page doesn't lay it out.
+function glyphBox(textSel, size) {
+  let b = null;
+  try { b = textSel.node().getBBox(); } catch (e) { b = null; }
+  return b && b.height ? { ascent: -b.y, height: b.height } : { ascent: size * 0.8, height: size * 1.05 };
+}
+
+// How far tick labels reach from their axis line: left of a y axis or below
+// an x axis, in px, as drawn (getBBox), or estimated from the text where the
+// page doesn't lay it out (a hidden widget). An axis with no labels reaches
+// as far as its ticks, 9 px with their padding.
+function labelReach(axisG, axis, fontSize) {
+  let reach = 0;
+  axisG.selectAll(".tick text").each(function() {
+    const text = this.textContent;
+    if (!text) return;
+    let b = null;
+    try { b = this.getBBox(); } catch (e) { b = null; }
+    if (axis === "y") {
+      reach = Math.max(reach, b && b.width ? -b.x : 9 + text.length * fontSize * 0.6);
+    } else {
+      reach = Math.max(reach, b && b.height ? b.y + b.height : 9 + fontSize * 1.2);
+    }
+  });
+  return reach || 9;
+}
+
+// How far the tick labels of `scales` reach (labelReach()) on a plot area of
+// w x h px, as {x, y}, 0 for an axis the plot doesn't have.
+function axisLabelExtents(svg, scales, w, h, theme, show) {
+  const g = svg.append("g").attr("visibility", "hidden");
+  drawAxes(g, scales, w, h, theme, null, Object.assign({}, show, { titles: false }));
+  const fontSize = (theme.font_size || 12) * 0.85;
+  const out = {
+    x: scales.x ? labelReach(g.select(".axis-x"), "x", fontSize) : 0,
+    y: scales.y ? labelReach(g.select(".axis-y"), "y", fontSize) : 0
+  };
+  g.remove();
+  return out;
+}
+
+// The scales a plot draws on, for a plot area of innerW x innerH px.
+//
+// Each mark may carry its own resolved `data` (row records) distinct from
+// the panel-level `data`: the R side attaches this when a mapping is a
+// computed expression (e.g. x = log(wt)), whose generated column only exists
+// on that mark's data, or when rows were dropped for NA values in a mapped
+// position aesthetic. Fall back to the shared panel data otherwise.
+function buildScales(spec, data, innerW, innerH, forced) {
+  const scales = {};
+  // A quantitative position scale spans every mark's values, not just the
+  // first mark's, so a later mark (an outlier, a histogram bin, a wider
+  // second dataset) isn't drawn outside the axes.
+  const extents = {
+    x: unionExtents((spec.marks || []).map(m => markExtent(m, (m.data && m.data.values) || data, "x"))),
+    y: unionExtents((spec.marks || []).map(m => markExtent(m, (m.data && m.data.values) || data, "y")))
+  };
+  for (const mark of (spec.marks || [])) {
+    const enc = mark.encoding || {};
+    const markData = (mark.data && mark.data.values) || data;
+
+    if (enc.x?.field) {
+      scales.x = scales.x || buildScale(enc.x, markData, [0, innerW], spec.scales?.x, forced.x, extents.x,
+                                        zeroBaseline(spec.marks, "x"));
+    }
+    if (enc.y?.field) {
+      scales.y = scales.y || buildScale(enc.y, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y,
+                                        zeroBaseline(spec.marks, "y"));
+    }
+    if (enc.x2?.field && !scales.x) {
+      scales.x = buildScale(enc.x2, markData, [0, innerW], spec.scales?.x, forced.x);
+    }
+    if (enc.y2?.field && !scales.y) {
+      scales.y = buildScale(enc.y2, markData, [innerH, 0], spec.scales?.y, forced.y);
+    }
+    // Ribbon marks map y_min/y_max instead of a plain y; build the y-scale
+    // from the combined extent of both fields (which markExtent() gives).
+    if (!scales.y && enc.y_min?.field && enc.y_max?.field) {
+      scales.y = buildScale(enc.y_max, markData, [innerH, 0], spec.scales?.y, forced.y, extents.y);
+    }
+    if (enc.color?.field) {
+      const unique = [...new Set(markData.map(d => d[enc.color.field]))];
+      scales.color = d3.scaleOrdinal(d3.schemeTableau10).domain(unique);
+    }
+    if (enc.size?.field) {
+      const ext = d3.extent(markData, d => +d[enc.size.field]);
+      scales.size = d3.scaleLinear().domain(ext).range([3, 20]);
+    }
+  }
+  return scales;
 }
 
 // ---- Layout (compose) renderer -------------------------------------------------
@@ -838,7 +983,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   // plot; a mark with no data of its own still falls back to filtering the
   // shared panel-level data, same as before. The plot's title is drawn once,
   // above the panels.
-  const panelTheme = Object.assign({}, theme, { title: null });
+  const panelTheme = Object.assign({}, theme, { title: null, subtitle: null, caption: null });
   const facetSpecs = cells.map(cs => Object.assign({}, spec, {
     data: { values: data.filter(cs.match) },
     facets: null,
@@ -887,14 +1032,21 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   const xLabel = spec.scales?.x?.label, yLabel = spec.scales?.y?.label;
   const xTitleH = xLabel ? Math.ceil(axisFont * 1.2) + 6 : 0;
   const yTitleW = yLabel ? Math.ceil(axisFont * 1.2) + 6 : 0;
-  const titleH = theme.title ? Math.ceil(fontSize * (theme.title_size || 1.4) * 1.3) + 6 : 0;
+  // The title and subtitle above the grid, the caption below it (#51).
+  const measureSvg = d3.select(container).append("svg")
+    .style("position", "absolute").style("visibility", "hidden").attr("width", 10).attr("height", 10);
+  const header = headerLayout(theme, (text, size, weight) =>
+    textMetrics(measureSvg, text, size, weight, theme.font || "system-ui"));
+  measureSvg.remove();
+  const titleH = header.bottom ? Math.ceil(header.bottom) + 6 : 0;
+  const captionH = header.captionH;
   const topBand = topStrips.length ? stripH + 1 : 0;
   const rightExtra = rightStrips.length ? Math.max(padX, 3 + stripH) : padX;
 
   const padL = colY.map(y => y ? yAxisW : padX);
   const padB = rowX.map(x => x ? xAxisH : padBottom);
   const innerW = Math.max(30, (W - yTitleW - d3.sum(padL) - (cols - 1) * (padX + gap) - rightExtra) / cols);
-  const innerH = Math.max(30, (H - titleH - topBand - xTitleH - (rows - 1) * gap - rows * padTop - d3.sum(padB)) / rows);
+  const innerH = Math.max(30, (H - titleH - topBand - xTitleH - captionH - (rows - 1) * gap - rows * padTop - d3.sum(padB)) / rows);
 
   const cellX = [], cellW = [];
   let x = yTitleW;
@@ -982,7 +1134,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   if (xLabel) {
     wrap.append("div").attr("class", "glyph-facet-axis-title glyph-facet-axis-title-x").call(textStyle)
       .style("left", `${left}px`).style("width", `${right - left}px`)
-      .style("bottom", "2px").style("text-align", "center")
+      .style("bottom", `${2 + captionH}px`).style("text-align", "center")
       .text(xLabel);
   }
   if (yLabel) {
@@ -992,12 +1144,23 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
       .style("text-align", "center")
       .text(yLabel);
   }
-  if (theme.title) {
-    wrap.append("div").attr("class", "glyph-facet-title").call(textStyle)
-      .style("left", "0px").style("width", `${W}px`).style("top", "2px").style("text-align", "center")
-      .style("font-size", `${fontSize * (theme.title_size || 1.4)}px`)
-      .style("font-weight", 600)
-      .text(theme.title);
+  header.lines.forEach(line => {
+    wrap.append("div").attr("class", line.cls === "glyph-title" ? "glyph-facet-title" : "glyph-facet-subtitle")
+      .call(textStyle)
+      .style("left", "0px").style("width", `${W}px`).style("text-align", "center")
+      .style("top", `${line.top}px`)
+      .style("font-size", `${line.size}px`)
+      .style("line-height", `${line.height}px`)
+      .style("font-weight", line.weight)
+      .text(line.text);
+  });
+  if (theme.caption) {
+    wrap.append("div").attr("class", "glyph-facet-caption").call(textStyle)
+      .style("right", `${W - right}px`).style("bottom", "2px").style("text-align", "right")
+      .style("font-size", `${header.captionSize}px`)
+      .style("line-height", `${header.caption.height}px`)
+      .style("opacity", 0.8)
+      .text(theme.caption);
   }
 }
 
@@ -1165,15 +1328,20 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
       .attr("fill", fg);
 
     // Axis label
+    // The title sits just below the tick labels (#50).
     const xLabel = scaleSpecs?.x?.label;
     if (xLabel && show.titles) {
-      g.append("text")
-        .attr("x", w / 2).attr("y", h + 35)
+      const reach = labelReach(xG, "x", fontSize);
+      const title = g.append("text")
+        .attr("class", "axis-title axis-title-x")
+        .attr("x", w / 2)
         .attr("text-anchor", "middle")
         .attr("font-family", font)
         .attr("font-size", fontSize)
         .attr("fill", fg)
         .text(xLabel);
+      // Its top (the font's ascent above the baseline) 4px under the labels.
+      title.attr("y", h + reach + 4 + glyphBox(title, fontSize).ascent);
     }
   }
 
@@ -1191,16 +1359,22 @@ function drawAxes(g, scales, w, h, theme, scaleSpecs, show) {
       .attr("font-size", fontSize)
       .attr("fill", fg);
 
+    // The title sits just left of the widest tick label (#50).
     const yLabel = scaleSpecs?.y?.label;
     if (yLabel && show.titles) {
-      g.append("text")
+      const reach = labelReach(yG, "y", fontSize);
+      const title = g.append("text")
+        .attr("class", "axis-title axis-title-y")
         .attr("transform", `rotate(-90)`)
-        .attr("x", -h / 2).attr("y", -30)
+        .attr("x", -h / 2)
         .attr("text-anchor", "middle")
         .attr("font-family", font)
         .attr("font-size", fontSize)
         .attr("fill", fg)
         .text(yLabel);
+      // Rotated, its descent side faces the labels: that edge 4px from them.
+      const m = glyphBox(title, fontSize);
+      title.attr("y", -(reach + 4 + (m.height - m.ascent)));
     }
   }
 }
@@ -1942,15 +2116,15 @@ function kde(values, bandwidth, ticks) {
 }
 
 function drawMarginals(svg, scales, data, marginal, theme, fields, geom) {
-  const { basePad, topPad, rightPad, innerW, innerH, W, H } = geom;
+  const { left, top0, topPad, basePad, rightPad, innerW } = geom;
   const accent = theme.accent || "#4269d0";
 
   if (marginal.x && scales.x) {
     const values = fields.x ? data.map(d => +d[fields.x]).filter(v => !isNaN(v)) : [];
-    const stripH = topPad - basePad - 4;
+    const stripH = topPad - top0 - 4;
     const g = svg.append("g")
       .attr("class", "marginal-x")
-      .attr("transform", `translate(${basePad}, ${basePad})`);
+      .attr("transform", `translate(${left}, ${top0})`);
 
     if (values.length > 0 && stripH > 4) {
       drawMarginalStrip(g, values, marginal.x, scales.x, "x", stripH, accent, theme);
@@ -1962,7 +2136,7 @@ function drawMarginals(svg, scales, data, marginal, theme, fields, geom) {
     const stripW = rightPad - basePad - 4;
     const g = svg.append("g")
       .attr("class", "marginal-y")
-      .attr("transform", `translate(${basePad + innerW + 4}, ${topPad})`);
+      .attr("transform", `translate(${left + innerW + 4}, ${topPad})`);
 
     if (values.length > 0 && stripW > 4) {
       drawMarginalStrip(g, values, marginal.y, scales.y, "y", stripW, accent, theme);

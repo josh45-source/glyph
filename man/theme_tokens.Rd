@@ -40,9 +40,14 @@ theme_tokens(
 
 \item{grid}{Grid line visibility: TRUE, FALSE, "x", "y"}
 
-\item{border}{Plot border: TRUE/FALSE}
+\item{border}{Plot border: \code{TRUE} draws a line around the plot area (each
+panel's, in a facet grid) in the \code{fg} colour; \code{FALSE} draws none. The
+\code{publication} preset sets it.}
 
-\item{padding}{Padding around the plot area in px}
+\item{padding}{Padding around the plot area in px: the least room left on
+each side. A side gets more when it needs it, to fit the tick labels and
+axis title on the left and bottom, the title and subtitle on top, and the
+caption at the bottom.}
 
 \item{title_size}{Title font size multiplier (relative to font_size)}
 
