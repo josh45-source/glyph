@@ -35,6 +35,22 @@
 
 ### Bug fixes
 
+- Resizing a plot keeps what is selected
+  ([\#57](https://github.com/josh45-source/glyph/issues/57)). A window
+  resize, a sidebar toggle or a tab or card that changes size redraws
+  the plot, which cleared a brushed selection and sent `NULL` to
+  `input$<id>_selected` in Shiny. Now the brush is redrawn over the same
+  data range, clicked marks stay selected, legend filtering stays on,
+  and linked
+  [`compose()`](https://josh45-source.github.io/glyph/reference/compose.md)
+  panels keep their highlight, in single plots,
+  [`facet()`](https://josh45-source.github.io/glyph/reference/facet.md)
+  grids and
+  [`compose()`](https://josh45-source.github.io/glyph/reference/compose.md)
+  layouts, in Shiny, R Markdown and the Viewer. The server isn’t sent
+  anything because of a resize. A new plot from the server still starts
+  with nothing selected.
+
 - [`scale_color()`](https://josh45-source.github.io/glyph/reference/scales.md)
   and `set_scale("color", range =)` set the colours of marks and the
   legend ([\#52](https://github.com/josh45-source/glyph/issues/52)).
