@@ -143,12 +143,16 @@ test_that("click and legend selections report rows, and clearing reports NULL", 
   click_at(s, corner[1], corner[2])
   expect_null(current(s, "brush"))
 
-  # A redraw (here, after the plot is resized) removes the selection, and
-  # says so.
+  # A resize redraws the plot but keeps the brush and its selection, and
+  # reports nothing new (#57).
   brush_over(s, "brush")
   expect_identical(current(s, "brush"), kept)
+  sent <- length(reported(s, "brush"))
   js(s, "document.querySelector('#brush .html-widget').style.width = '500px'; window.dispatchEvent(new Event('resize')); true")
-  wait_until(s, "window.__selections.brush.at(-1) === null")
+  wait_until(s, "document.querySelector('#brush svg').getBoundingClientRect().width < 510")
+  Sys.sleep(0.3)
+  expect_length(reported(s, "brush"), sent)
+  expect_true(js(s, "!!d3.brushSelection(document.querySelector('#brush .brush'))"))
   expect_length(page_errors(s), 0)
 })
 
@@ -225,5 +229,82 @@ test_that("a brush on a reversed axis reports the rows under it (#53)", {
   brush_over(s, "grid", to = c(1, 0.5), n = 2)
   expect_identical(current(s, "grid"),
                    which(mtcars$cyl == 4 & mtcars$gear == 4 & mtcars$mpg <= mean(dom("grid", 2))))
+  expect_length(page_errors(s), 0)
+})
+
+test_that("a resize keeps brushes, clicked marks and legend filtering, and reports nothing (#57)", {
+  skip_if_no_browser()
+  p <- glyph(mtcars, x = wt, y = mpg) |> mark_point()
+  s <- open_page(save_widgets(list(
+    single = render(p |> interact(brush = TRUE)),
+    reversed = render(p |> interact(brush = TRUE) |> set_scale("y", reverse = TRUE)),
+    grid = render(p |> interact(brush = TRUE) |> facet(rows = cyl, cols = gear, free_scales = "y")),
+    linked = render(compose(p |> interact(brush = TRUE), glyph(mtcars, x = hp, y = qsec) |> mark_point() |>
+      interact(brush = TRUE), linked_selections = TRUE)),
+    click = render(p |> interact(click = "select")),
+    legend = render(glyph(mtcars, x = wt, y = mpg) |> mark_point(color = factor(cyl)) |>
+      selection("legend", type = "legend"))
+  )), width = 800, height = 2800)
+  watch_selections(s)
+
+  # Each plot's brushes (per panel): the data range each covers (null when
+  # none), and every point's opacity, as drawn.
+  state <- function(id) js(s, sprintf("[...document.querySelectorAll('#%s .glyph-plot')].map(g => {
+    const b = g.querySelector('.brush'), sel = b && d3.brushSelection(b), sc = g.__glyphScales;
+    return { range: sel ? [sc.x.invert(sel[0][0]), sc.x.invert(sel[1][0]), sc.y.invert(sel[0][1]), sc.y.invert(sel[1][1])].map(Number) : null,
+             opacity: [...g.querySelectorAll('.marks-point circle')].map(c => c.getAttribute('opacity')) };
+  })", id))
+  resize <- function(id, width) {
+    js(s, sprintf("(() => { const w = document.querySelector('#%s .html-widget'); w.style.width = '%dpx';
+      window.dispatchEvent(new Event('resize')); return true; })()", id, width))
+    wait_until(s, sprintf("[...document.querySelectorAll('#%s .glyph-plot')].every(g =>
+      g.ownerSVGElement.getBoundingClientRect().width < %d)", id, width + 10))
+    Sys.sleep(0.3)
+  }
+  # Selects in div `id` with `select()`, then resizes it: the brushes cover
+  # the same data, the same points are highlighted, and nothing more is
+  # reported.
+  check <- function(id, select) {
+    select()
+    before <- state(id)
+    sent <- reported(s, id)
+    expect_false(is.null(current(s, id)), label = paste(id, "selected"))
+    resize(id, 450)
+    after <- state(id)
+    expect_identical(reported(s, id), sent, label = paste(id, "reports nothing new"))
+    for (k in seq_along(before)) {
+      if (is.null(before[[k]]$range)) {
+        expect_null(after[[k]]$range, label = paste(id, "panel", k, "has no brush"))
+      } else {
+        expect_equal(unlist(after[[k]]$range), unlist(before[[k]]$range), tolerance = 1e-6,
+                     label = paste(id, "panel", k, "brush range"))
+      }
+      expect_identical(after[[k]]$opacity, before[[k]]$opacity, label = paste(id, "panel", k, "highlight"))
+    }
+    expect_true(any(vapply(after, function(p) !is.null(p$range) || length(unique(unlist(p$opacity))) > 1, TRUE)))
+  }
+
+  # Brushes start just inside the plot, so the drag doesn't begin outside it.
+  inside <- c(0.02, 0.02)
+  check("single", function() brush_over(s, "single", from = inside, to = c(0.5, 1)))
+  # A second resize keeps it too, and the selection can still be cleared.
+  # (Before any click elsewhere on the page, which would clear the brush.)
+  rows <- current(s, "single")
+  resize("single", 380)
+  expect_identical(current(s, "single"), rows)
+  expect_true(js(s, "!!d3.brushSelection(document.querySelector('#single .brush'))"))
+  btn <- centre_of(s, "#single .glyph-clear-selection")
+  click_at(s, btn[1], btn[2])
+  expect_null(current(s, "single"))
+  check("reversed", function() brush_over(s, "reversed", from = inside, to = c(1, 0.5)))
+  # Panel 2 of the grid: 4 cylinders, 4 gears.
+  check("grid", function() brush_over(s, "grid", from = inside, to = c(1, 0.6), n = 2))
+  # The linked panel still highlights the first panel's rows after the resize.
+  check("linked", function() brush_over(s, "linked", from = inside, to = c(0.5, 1), n = 1))
+  expect_true(js(s, "[...document.querySelectorAll('#linked .glyph-plot')][1].querySelectorAll('circle[opacity=\"0.15\"]').length > 0"))
+  check("click", function() click_on(s, "click", ".marks-point circle", "d.mpg === 21.4"))
+  check("legend", function() click_on(s, "legend", ".legend-item rect", "d === '6'"))
+  expect_identical(js(s, "[...document.querySelectorAll('#legend .legend-item')].map(e => e.style.opacity)"),
+                   list("1", "0.35", "1"))
   expect_length(page_errors(s), 0)
 })

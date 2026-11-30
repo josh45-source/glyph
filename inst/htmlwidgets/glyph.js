@@ -55,8 +55,16 @@ HTMLWidgets.widget({
         }
       },
 
+      // A resize redraws the plot at its new size and keeps what is
+      // selected (#57): the brush, clicked marks and legend filtering come
+      // back, and the server is sent nothing new.
       resize: function(newW, newH) {
-        if (spec) this.renderValue({ spec });
+        if (!spec) return;
+        try {
+          doRender({ spec }, true);
+        } catch (err) {
+          console.error("glyph widget resize failed:", err);
+        }
       }
     };
 
@@ -66,11 +74,14 @@ HTMLWidgets.widget({
     // taller than a wide, short container such as RStudio's Viewer pane, so
     // its x axis was cut off (#17). When the container has no size yet (e.g.
     // it is hidden), fall back to the spec's size.
-    function doRender(x) {
+    // `keep` carries the selection over from the current drawing (a resize);
+    // a new spec starts with nothing selected.
+    function doRender(x, keep) {
       spec = inflateSpec(x.spec);
       const box = el.getBoundingClientRect();
       let w = Math.floor(box.width) || spec.width || width || 600;
       let h = Math.floor(box.height) || spec.height || height || 400;
+      if (!keep) selection = null;
       draw(w, h);
 
       // Anything drawn outside the SVG (a layout title, facet labels, the
@@ -87,26 +98,28 @@ HTMLWidgets.widget({
       reportSelection();
     }
 
+    // Each drawing's slots link to the previous drawing's (`prev`), if any.
     function draw(w, h) {
       el.innerHTML = "";
+      const prev = selection;
 
       if (spec.type === "layout") {
         el.style.background = "transparent";
-        selection = selectionSlot("layout", reportSelection, spec.panel_names);
+        selection = selectionSlot("layout", reportSelection, spec.panel_names, prev);
         renderLayout(el, spec, w, h, selection);
         return;
       }
 
       if (spec.facets && (spec.facets.cols || spec.facets.rows)) {
         el.style.background = "transparent";
-        selection = selectionSlot("facets", reportSelection);
+        selection = selectionSlot("facets", reportSelection, undefined, prev);
         renderFacets(el, spec, w, h, selection);
         return;
       }
 
       const theme = spec.theme || {};
       el.style.background = theme.bg || "#fff";
-      selection = selectionSlot("plot", reportSelection);
+      selection = selectionSlot("plot", reportSelection, undefined, prev);
       renderSpecInto(el, spec, { width: w, height: h, standalone: true, selectionSlot: selection });
     }
   }
@@ -218,13 +231,21 @@ function inflateSpec(spec) {
 // the panels split one data frame, so it reports their union. A compose()
 // layout has a slot per panel, nested layouts included.
 
-function selectionSlot(kind, onChange, names) {
-  return { kind, rows: null, children: [], names: names === undefined ? null : columnArray(names), onChange };
+//
+// A slot also keeps its plot's `view`: the brush's data range, the clicked
+// marks and the legend's hidden entries, recorded as the user makes them.
+// A redraw after a resize builds its slots with `prev`, the slot at the
+// same place in the drawing before, and each plot puts its view back from
+// it (#57), so a resize keeps the selection and reports nothing new.
+function selectionSlot(kind, onChange, names, prev) {
+  return { kind, rows: null, children: [], names: names === undefined ? null : columnArray(names), onChange,
+           view: {}, prev: prev && prev.kind === kind ? prev : null };
 }
 
 function childSlot(parent, kind, names) {
   if (!parent) return null;
-  const slot = selectionSlot(kind, parent.onChange, names);
+  const prev = parent.prev ? parent.prev.children[parent.children.length] : null;
+  const slot = selectionSlot(kind, parent.onChange, names, prev);
   parent.children.push(slot);
   return slot;
 }
@@ -367,11 +388,21 @@ function renderSpecInto(container, spec, opts) {
   }
 
   // --- Crossfilter plumbing ---
+  // While a resize puts the selection back (`restoring`), nothing is sent to
+  // linked panels or reported; `emitted` keeps the last set for replay().
   let externalListener = null;
-  const emitSelection = (idxSet) => { if (externalListener) externalListener(idxSet); };
+  let restoring = false;
+  let emitted = null;
+  const emitSelection = (idxSet) => {
+    emitted = idxSet;
+    if (!restoring && externalListener) externalListener(idxSet);
+  };
 
   // What this plot reports as selected: a Set of the plot's rows, or null.
-  const report = rows => setSlotRows(opts.selectionSlot, rows);
+  const slot = opts.selectionSlot;
+  const report = rows => { if (!restoring) setSlotRows(slot, rows); };
+  // What the user has selected, kept for a redraw (see selectionSlot()).
+  const view = slot ? slot.view : {};
 
   // --- Draw marks ---
   const markRegistry = [];
@@ -382,7 +413,7 @@ function renderSpecInto(container, spec, opts) {
     for (let k = before; k < markRegistry.length; k++) markRegistry[k].mark = mark;
   }
   // wire up emitSelection into interactive marks (click select) drawn above
-  markRegistry.forEach(entry => { entry.emitSelection = emitSelection; entry.report = report; });
+  markRegistry.forEach(entry => { entry.emitSelection = emitSelection; entry.report = report; entry.view = view; });
 
   // --- Brush and zoom ---
   // One brush and one zoom per plot, covering every mark, so with several
@@ -391,10 +422,11 @@ function renderSpecInto(container, spec, opts) {
   // Brush and zoom share one drag state so a drag does only one of them.
   const interact = spec.interact || {};
   const dragState = createDragState(interact);
+  let brushApi = null;
   if (interact.brush?.enabled) {
     const brushable = markRegistry.filter(e => e.brush);
     if (brushable.length) {
-      addBrush(plotArea, brushable, innerW, innerH, dragState, emitSelection, report);
+      brushApi = addBrush(plotArea, brushable, innerW, innerH, dragState, emitSelection, report, scales, view);
     }
   }
   if (interact.zoom?.enabled) {
@@ -404,8 +436,29 @@ function renderSpecInto(container, spec, opts) {
   // --- Legend (for selection(type = "legend")) ---
   const selections = spec.interact?.selections || {};
   const legendSel = Object.values(selections).find(s => s.type === "legend");
+  let legendApi = null;
   if (legendSel && scales.color) {
-    drawLegend(svg, scales.color, legendSel, markRegistry, W, basePad, theme, spec.scales?.color?.label, report);
+    legendApi = drawLegend(svg, scales.color, legendSel, markRegistry, W, basePad, theme, spec.scales?.color?.label, report, view);
+  }
+
+  // --- A resize keeps the selection (#57) ---
+  // The legend's hidden entries, the clicked marks and the brush (at the same
+  // data range) come back, with nothing sent; the plot keeps reporting the
+  // rows it reported before.
+  const prev = slot && slot.prev && slot.prev.kind === "plot" ? slot.prev : null;
+  if (prev) {
+    restoring = true;
+    try {
+      if (prev.view.legend && legendApi) legendApi.restore(prev.view.legend);
+      if (prev.view.click) {
+        const entry = markRegistry[prev.view.click.entry];
+        if (entry && entry.restoreClick) entry.restoreClick(prev.view.click.idx);
+      }
+      if (prev.view.brush && brushApi) brushApi.restore(prev.view.brush);
+    } finally {
+      restoring = false;
+    }
+    slot.rows = prev.rows;
   }
 
   // --- Titles (#51) ---
@@ -471,9 +524,16 @@ function renderSpecInto(container, spec, opts) {
 
   function onSelectionChange(fn) { externalListener = fn; }
 
+  // Sends a selection put back by a resize to linked panels, once they are
+  // wired up (see renderLayout()).
+  function replaySelection() {
+    if (emitted && emitted.size && externalListener) externalListener(emitted);
+  }
+
   // The plot's scales, for tests and debugging.
   plotArea.property("__glyphScales", scales);
-  return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection };
+  return { svg, plotArea, scales, data, markRegistry, applyExternalSelection, onSelectionChange, emitSelection,
+           replaySelection };
 }
 
 // The ascent (above the baseline) and height of `text` in a font, measured
@@ -838,6 +898,8 @@ function renderLayout(container, layoutSpec, fallbackW, fallbackH, slot) {
     panels.some(p => p.interact?.crossfilter?.enabled);
   if (wantsCrossfilter) {
     wireCrossfilter(panelResults.filter(Boolean));
+    // After a resize, linked panels highlight a selection put back again.
+    panelResults.forEach(p => p && p.replaySelection && p.replaySelection());
   }
 
   return { panels: panelResults };
@@ -2332,7 +2394,9 @@ function drawInset(svg, layout, W, H) {
 
 // Clicking an entry hides or shows its rows. The rows still shown are the
 // plot's selection (`report`); with every entry shown there is none.
-function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, label, report) {
+// Returns { restore(hidden) }, which hides the entries keyed (valueKey()) in
+// `hidden`, as clicks would, for a redraw (#57); `view.legend` records them.
+function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, label, report, view) {
   const domain = colorScale.domain();
   const fg = theme.fg || "#333";
   const font = theme.font || "system-ui";
@@ -2376,7 +2440,12 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
 
   items.on("click", function(event, d) {
     if (active.has(d)) active.delete(d); else active.add(d);
-    d3.select(this).style("opacity", active.has(d) ? 1 : 0.35);
+    apply();
+  });
+
+  function apply() {
+    items.style("opacity", d => active.has(d) ? 1 : 0.35);
+    if (view) view.legend = active.size === domain.length ? null : domain.filter(d => !active.has(d)).map(valueKey);
 
     // Filter marks by each datum's value of its mark's colour field.
     markRegistry.forEach(entry => {
@@ -2399,7 +2468,15 @@ function drawLegend(svg, colorScale, legendSel, markRegistry, W, topPad, theme, 
       });
     });
     report(rows);
-  });
+  }
+
+  return {
+    restore(hidden) {
+      const keys = new Set(hidden);
+      domain.forEach(d => { if (keys.has(valueKey(d))) active.delete(d); });
+      apply();
+    }
+  };
 }
 
 // The legend entry a datum belongs to: the colour domain entry equal to the
@@ -2751,17 +2828,11 @@ function addHoverEffect(selection, hoverConfig, style) {
 
 function addClickSelect(selection, action, baseOpacity, markRegistry) {
   let selectedIdx = null; // null = nothing filtered/selected
+  const entry = () => (markRegistry || []).find(e => e.selection === selection);
 
-  selection.on("click", function(event, d) {
-    const i = selection.nodes().indexOf(this);
-
-    if (selectedIdx !== null && selectedIdx.has(i) && selectedIdx.size === 1) {
-      // clicking the only-selected mark again resets
-      selectedIdx = null;
-    } else {
-      selectedIdx = new Set([i]);
-    }
-
+  // Highlights the selected marks, tells linked panels and reports the rows,
+  // and records the selection for a redraw (#57).
+  function apply() {
     selection.attr("opacity", function(d2, i2) {
       if (!selectedIdx) return baseOpacity;
       if (action === "filter") {
@@ -2771,26 +2842,46 @@ function addClickSelect(selection, action, baseOpacity, markRegistry) {
       return selectedIdx.has(i2) ? Math.max(baseOpacity, 0.95) : Math.min(baseOpacity, 0.25);
     });
 
+    const e = entry();
+    if (!e) return;
+    if (e.view) e.view.click = selectedIdx ? { entry: markRegistry.indexOf(e), idx: [...selectedIdx] } : null;
     // Linked panels work in rows, and a box or bin draws many rows.
-    const entry = (markRegistry || []).find(e => e.selection === selection);
-    if (entry && entry.emitSelection) {
+    const nodes = selection.nodes();
+    if (e.emitSelection) {
       const rows = new Set();
-      if (selectedIdx) {
-        const nodes = selection.nodes();
-        selectedIdx.forEach(j => rowsOfDatum(entry, nodes[j].__data__, j).forEach(r => rows.add(r)));
-      }
-      entry.emitSelection(rows);
+      if (selectedIdx) selectedIdx.forEach(j => rowsOfDatum(e, nodes[j].__data__, j).forEach(r => rows.add(r)));
+      e.emitSelection(rows);
     }
-    if (entry && entry.report) {
+    if (e.report) {
       let plotRows = null;
       if (selectedIdx) {
-        const nodes = selection.nodes();
         plotRows = new Set();
-        selectedIdx.forEach(j => plotRowsOfDatum(entry, nodes[j].__data__, j).forEach(r => plotRows.add(r)));
+        selectedIdx.forEach(j => plotRowsOfDatum(e, nodes[j].__data__, j).forEach(r => plotRows.add(r)));
       }
-      entry.report(plotRows);
+      e.report(plotRows);
     }
+  }
+
+  selection.on("click", function(event, d) {
+    const i = selection.nodes().indexOf(this);
+    if (selectedIdx !== null && selectedIdx.has(i) && selectedIdx.size === 1) {
+      // clicking the only-selected mark again resets
+      selectedIdx = null;
+    } else {
+      selectedIdx = new Set([i]);
+    }
+    apply();
   });
+
+  const e = entry();
+  if (e) {
+    e.restoreClick = idx => {
+      const n = selection.size();
+      selectedIdx = new Set(idx.filter(j => j < n));
+      if (!selectedIdx.size) selectedIdx = null;
+      apply();
+    };
+  }
 }
 
 // ---- Brush ------------------------------------------------------------------
@@ -2832,7 +2923,11 @@ function registerBrushForEscape(node, clear) {
 // themselves are hit-tested and select all the rows they draw.
 // Linked panels follow the brush as it moves (`emitSelection`); the plot's
 // rows are reported (`report`) once, when the brush ends or is cleared.
-function addBrush(g, entries, w, h, dragState, emitSelection, report) {
+// Returns { restore(range) }, which draws the brush at a data range recorded
+// in `view.brush` by an earlier drawing (#57): data values on a continuous
+// axis, fractions of the plot on a categorical one, so the brush covers the
+// same data at any size.
+function addBrush(g, entries, w, h, dragState, emitSelection, report, scales, view) {
   const rowLevel = entries.filter(e => e.brush.rowLevel);
   const hitTested = rowLevel.length ? rowLevel : entries;
 
@@ -2849,9 +2944,19 @@ function addBrush(g, entries, w, h, dragState, emitSelection, report) {
 
   function clearSelection() {
     entries.forEach(entry => entry.selection.attr("opacity", entry.baseOpacity));
+    if (view) view.brush = null;
     emitSelection(new Set());
     report(null);
   }
+
+  // A brush's pixel extent along one axis as data, and back.
+  const continuous = scale => scale && scale.invert && !scale.bandwidth;
+  const toRange = (scale, a, b, len) => continuous(scale)
+    ? { values: [+scale.invert(a), +scale.invert(b)] } : { fractions: [a / len, b / len] };
+  const toPixels = (scale, r, len) => {
+    const px = r.values && continuous(scale) ? r.values.map(v => scale(v)) : (r.fractions || [0, 1]).map(f => f * len);
+    return [Math.max(0, Math.min(...px)), Math.min(len, Math.max(...px))];
+  };
 
   // Lines and areas take hover from an overlay of their own (addLineHover()),
   // which this brush's overlay covers. When no element is near the pointer,
@@ -2921,6 +3026,10 @@ function addBrush(g, entries, w, h, dragState, emitSelection, report) {
           }
         }
         return;
+      }
+      if (view) {
+        view.brush = { x: toRange(scales && scales.x, selection[0][0], selection[1][0], w),
+                       y: toRange(scales && scales.y, selection[0][1], selection[1][1], h) };
       }
       const idxSet = new Set();
       const plotRows = new Set();
@@ -3088,6 +3197,15 @@ function addBrush(g, entries, w, h, dragState, emitSelection, report) {
     if (target && target.closest && target.closest(".glyph-controls")) return;
     if (d3.brushSelection(brushG.node())) brush.move(brushG, null);
   });
+
+  return {
+    restore(range) {
+      const [x0, x1] = toPixels(scales && scales.x, range.x, w);
+      const [y0, y1] = toPixels(scales && scales.y, range.y, h);
+      if (x1 - x0 < 1 || y1 - y0 < 1) return;
+      brush.move(brushG, [[x0, y0], [x1, y1]]);
+    }
+  };
 }
 
 // ---- Zoom -------------------------------------------------------------------

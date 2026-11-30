@@ -60,7 +60,9 @@ run_app <- function(glyph, port, log_dir) {
   ui <- shiny::fluidPage(
     glyphOutput("scatter", width = "600px", height = "400px"),
     glyphOutput("layout", width = "900px", height = "400px"),
-    glyphOutput(shiny::NS("module", "plot"), width = "600px", height = "300px")
+    glyphOutput(shiny::NS("module", "plot"), width = "600px", height = "300px"),
+    # Fills the page's width, so a window resize redraws it (#57).
+    glyphOutput("fluid", width = "100%", height = "300px")
   )
   server <- function(input, output, session) {
     module_server("module")
@@ -74,7 +76,10 @@ run_app <- function(glyph, port, log_dir) {
         gaps = glyph(gaps, x = a, y = log(b)) |> mark_point() |> interact(brush = TRUE)
       )
     })
-    for (id in c("scatter", "layout")) local({
+    output$fluid <- renderGlyph(
+      glyph(mtcars, x = wt, y = mpg) |> mark_point() |> interact(brush = TRUE)
+    )
+    for (id in c("scatter", "layout", "fluid")) local({
       name <- paste0(id, "_selected")
       shiny::observeEvent(input[[name]], ignoreNULL = FALSE, ignoreInit = TRUE, {
         record(name, input[[name]])
@@ -155,6 +160,24 @@ test_that("a Shiny server receives the selected rows", {
 
   brush_over(s, "module-plot")
   expect_identical(received(), list(input = "module:plot_selected", value = seq_len(nrow(mtcars))))
+
+  # A window resize redraws a plot but keeps its brush, and sends the server
+  # nothing (#57).
+  brush_over(s, "fluid", from = c(0.02, 0.02), to = c(0.5, 1))
+  # The brush's x range, in data units.
+  brush_range <- function() unlist(js(s, "(() => { const g = document.querySelector('#fluid .glyph-plot');
+    const sel = d3.brushSelection(g.querySelector('.brush')); return sel ? sel.map(p => +g.__glyphScales.x.invert(p[0])) : null; })()"))
+  range <- brush_range()
+  brushed <- which(mtcars$wt >= range[1] & mtcars$wt <= range[2])
+  expect_identical(received(), list(input = "fluid_selected", value = brushed))
+  width <- js(s, "document.querySelector('#fluid svg').getBoundingClientRect().width")
+  s$Emulation$setDeviceMetricsOverride(width = 700, height = 1300, deviceScaleFactor = 1, mobile = FALSE)
+  wait_until(s, sprintf("document.querySelector('#fluid svg').getBoundingClientRect().width < %f", width - 100))
+  Sys.sleep(0.5)
+  # The server got nothing new, so input$fluid_selected is unchanged, and
+  # the brush is still drawn over the same data.
+  expect_length(all_received(log_dir), seen)
+  expect_equal(brush_range(), range, tolerance = 1e-6)
 
   # Nothing else was sent: one value for each change.
   Sys.sleep(0.5)

@@ -25,6 +25,16 @@
 
 ## Bug fixes
 
+* Resizing a plot keeps what is selected (#57). A window resize, a sidebar
+  toggle or a tab or card that changes size redraws the plot, which cleared
+  a brushed selection and sent `NULL` to `input$<id>_selected` in Shiny. Now
+  the brush is redrawn over the same data range, clicked marks stay
+  selected, legend filtering stays on, and linked `compose()` panels keep
+  their highlight, in single plots, `facet()` grids and `compose()` layouts,
+  in Shiny, R Markdown and the Viewer. The server isn't sent anything
+  because of a resize. A new plot from the server still starts with nothing
+  selected.
+
 * `scale_color()` and `set_scale("color", range =)` set the colours of marks
   and the legend (#52). Colours were always Tableau10. The range is a
   palette name, matched without regard to case (the d3 schemes listed by
