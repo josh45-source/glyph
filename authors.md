@@ -10,7 +10,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/josh45-source/glyph/blob/main/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/josh45-source/glyph/blob/v0.3.0/DESCRIPTION)
 
 Ayo J (2026). *glyph: A Grammar of Interactive Graphics*. R package
 version 0.3.0, <https://github.com/josh45-source/glyph>.

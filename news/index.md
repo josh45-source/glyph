@@ -2,6 +2,8 @@
 
 ## glyph 0.3.0
 
+CRAN release: 2026-11-30
+
 ### Breaking changes
 
 These change how existing code draws.
