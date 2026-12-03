@@ -1040,15 +1040,30 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   const rowsField = facets.rows;
   const W = fallbackW || 600, H = fallbackH || 400;
 
-  // A field's values, one per panel, as [key, value] pairs. Dates are
-  // compared and ordered by their time (valueKey()), and panels match rows by
-  // the same key. Other values keep their string order.
-  const panelValues = field => {
+  // A field's values, one per panel, in panel order, as [key, value] pairs
+  // (`which` is "rows" or "cols"). Dates are compared by their time
+  // (valueKey()), and panels match rows by the same key.
+  const panelValues = (field, which) => {
     const byKey = new Map();
     data.forEach(d => { const k = valueKey(d[field]); if (!byKey.has(k)) byKey.set(k, d[field]); });
+    // The order R sends (facets.order, see facet_order() in R/render.R): a
+    // factor's levels, or sorted values. Values it leaves out, missing ones,
+    // come last (#80).
+    const sent = facets.order && facets.order[which];
+    if (sent) {
+      const keys = columnArray(sent).map(valueKey).filter(k => byKey.has(k));
+      const listed = new Set(keys);
+      [...byKey.keys()].forEach(k => { if (!listed.has(k)) keys.push(k); });
+      return keys.map(k => [k, byKey.get(k)]);
+    }
+    // Without it: numbers and dates in order, text by its characters, and
+    // missing values last.
+    const missing = k => k === null || k === undefined || (typeof k === "number" && isNaN(k));
     const keys = [...byKey.keys()];
-    const dates = [...byKey.values()].some(v => v instanceof Date);
-    return (dates ? keys.sort((a, b) => a - b) : keys.sort()).map(k => [k, byKey.get(k)]);
+    const numeric = keys.every(k => missing(k) || typeof k === "number");
+    keys.sort((a, b) => missing(a) - missing(b) ||
+      (numeric ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
+    return keys.map(k => [k, byKey.get(k)]);
   };
 
   // A strip shows the value alone, or the label facet(labeller =) gave it
@@ -1071,8 +1086,8 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   const topStrips = [], rightStrips = [];
   let rows, cols, wrapped = false;
   if (colsField && rowsField) {
-    const colVals = panelValues(colsField);
-    const rowVals = panelValues(rowsField);
+    const colVals = panelValues(colsField, "cols");
+    const rowVals = panelValues(rowsField, "rows");
     rowVals.forEach(([rk, rv], ri) => {
       colVals.forEach(([ck, cv], ci) => {
         cells.push({
@@ -1086,7 +1101,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
     rows = rowVals.length;
     cols = colVals.length;
   } else if (rowsField && !facets.wrap) {
-    const vals = panelValues(rowsField);
+    const vals = panelValues(rowsField, "rows");
     vals.forEach(([k, v], i) => {
       cells.push({ match: d => valueKey(d[rowsField]) === k, row: i, col: 0 });
       rightStrips.push({ row: i, label: labelOf("rows", v) });
@@ -1096,7 +1111,7 @@ function renderFacets(container, spec, fallbackW, fallbackH, slot) {
   } else {
     const field = colsField || rowsField;
     const which = colsField ? "cols" : "rows";
-    const vals = panelValues(field);
+    const vals = panelValues(field, which);
     cols = Math.max(1, Math.min(vals.length, facets.wrap || wrapColumns(vals.length, W, H)));
     vals.forEach(([k, v], i) => {
       cells.push({

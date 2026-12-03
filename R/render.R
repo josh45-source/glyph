@@ -272,6 +272,8 @@ resolve_facets <- function(facets, data) {
     rows = facet_labels(data_out, rows_field, facets$rows$expr, facets$labeller)
   )
   labels <- Filter(Negate(is.null), labels)
+  order <- list(cols = facet_order(data_out, cols_field), rows = facet_order(data_out, rows_field))
+  order <- Filter(Negate(is.null), order)
 
   list(
     facets = list(
@@ -279,7 +281,8 @@ resolve_facets <- function(facets, data) {
       rows        = rows_field,
       free_scales = facets$free_scales,
       wrap        = facets$wrap,
-      labels      = if (length(labels)) labels
+      labels      = if (length(labels)) labels,
+      order       = if (length(order)) order
     ),
     data = data_out,
     generated = generated
@@ -292,6 +295,24 @@ resolve_facets <- function(facets, data) {
 # labeller relabels are sent; the rest keep their own label. NULL when there
 # is nothing to relabel.
 #' @noRd
+#' The order of a facet variable's panels
+#' @description A factor's levels, leaving out unused ones; otherwise its
+#'   sorted values: numbers numerically, dates by time, text alphabetically
+#'   (see group_levels(), which orders colours the same way). Missing values
+#'   are left out, and the renderer puts their panel last. Sent as the data
+#'   sends the values: dates as milliseconds, factors as text, always as an
+#'   array.
+#' @return The values in panel order, or NULL when the variable isn't a
+#'   column of `data`.
+#' @noRd
+facet_order <- function(data, field) {
+  if (is.null(field) || is.null(data) || !field %in% names(data)) return(NULL)
+  lev <- group_levels(data[[field]])
+  lev <- lev[!is.na(lev)]
+  sent <- if (is_temporal(lev)) temporal_ms(lev) else if (is.factor(lev)) as.character(lev) else lev
+  I(sent)
+}
+
 facet_labels <- function(data, field, variable, labeller) {
   if (is.null(field) || is.null(labeller) || is.null(data) || !field %in% names(data)) return(NULL)
   if (is.list(labeller) && !is.function(labeller)) labeller <- labeller[[variable]]
