@@ -92,3 +92,38 @@ test_that("strip_weight takes a name or a number", {
   expect_error(p |> theme_tokens(strip_weight = "heavy"), "strip_weight")
   expect_error(p |> theme_tokens(strip_weight = 1000), "strip_weight")
 })
+
+# Panel order (#80): levels in a non-alphabetical order (one unused), numbers
+# that sort differently as text (2 and 10), dates out of order, and missing
+# values.
+ordered <- data.frame(
+  x = 1:8, y = 1:8,
+  size = factor(c("small", "medium", "large", "small", NA, "medium", "small", "large"),
+                levels = c("small", "medium", "large", "huge")),
+  n = c(2, 10, 1, 2, 10, NA, 1, 2),
+  d = as.Date("2024-01-01") + c(10, 0, 5, 10, 0, 5, NA, 0),
+  word = c("pear", "Apple", "fig", "pear", "fig", "Apple", NA, "fig")
+)
+order_sent <- function(spec) compile(spec)$spec$facets$order
+
+test_that("facet panels follow factor levels, leaving out unused ones (#80)", {
+  p <- glyph(ordered, x = x, y = y) |> mark_point()
+  expect_identical(unclass(order_sent(p |> facet(cols = size))$cols), c("small", "medium", "large"))
+  # A computed facet expression too.
+  expect_identical(unclass(order_sent(glyph(mtcars, x = wt, y = mpg) |> mark_point() |>
+    facet(rows = factor(cyl, levels = c(8, 4, 6))))$rows), c("8", "4", "6"))
+})
+
+test_that("without levels, numbers, dates and text sort as themselves (#80)", {
+  p <- glyph(ordered, x = x, y = y) |> mark_point()
+  o <- order_sent(p |> facet(rows = n, cols = d))
+  expect_identical(unclass(o$rows), c(1, 2, 10))
+  expect_identical(unclass(o$cols), as.numeric(as.Date("2024-01-01") + c(0, 5, 10)) * 86400000)
+  expect_identical(unclass(order_sent(p |> facet(cols = word))$cols), sort(c("pear", "Apple", "fig")))
+  # Missing values aren't sent: the renderer puts their panel last.
+  expect_false(anyNA(unclass(o$rows)))
+  # Always an array, even for one value.
+  one <- jsonlite::fromJSON(compile(glyph(ordered[1, ], x = x, y = y) |> mark_point() |>
+    facet(cols = n))$json, simplifyVector = FALSE)
+  expect_identical(one$facets$order$cols, list(2L))
+})

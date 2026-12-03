@@ -1353,3 +1353,44 @@ test_that("a colour mapping draws a legend that never overlaps the plot (#73)", 
   expect_identical(legends("dark")[[1]]$textFill, "#e0e0e0")
   expect_length(page_errors(s), 0)
 })
+
+test_that("facet panels follow factor levels, and numbers and dates sort as themselves (#80)", {
+  skip_if_no_browser()
+  df <- data.frame(
+    x = 1:8, y = 1:8,
+    size = factor(c("small", "medium", "large", "small", "large", "medium", "small", "large"),
+                  levels = c("small", "medium", "large", "huge")),
+    n = c(2, 10, 1, 2, 10, NA, 1, 2),
+    d = as.Date("2024-01-01") + c(10, 0, 5, 10, 0, 5, 20, 0)
+  )
+  p <- glyph(df, x = x, y = y) |> mark_point()
+  s <- open_page(save_widgets(list(
+    grid = render(p |> facet(rows = size, cols = n)),
+    rows = render(p |> facet(rows = size)),
+    cols = render(p |> facet(cols = n)),
+    wrapped = render(p |> facet(cols = d, wrap = 2)),
+    labelled = render(p |> facet(cols = size, labeller = c(small = "S", large = "L"))),
+    computed = render(glyph(mtcars, x = wt, y = mpg) |> mark_point() |>
+      facet(cols = factor(cyl, levels = c(8, 4, 6))))
+  )), width = 700, height = 2700)
+  strips <- function(id, side) unlist(js(s, sprintf(
+    "[...document.querySelectorAll('#%s .glyph-strip-%s')].map(e => e.textContent)", id, side)))
+
+  # A grid: rows in level order (no panel for the unused level), columns in
+  # numeric order with the missing value last.
+  expect_identical(strips("grid", "right"), c("small", "medium", "large"))
+  expect_identical(strips("grid", "top"), c("1", "2", "10", "NA"))
+  # One variable, stacked or wrapped, in the same order.
+  expect_identical(strips("rows", "right"), c("small", "medium", "large"))
+  expect_identical(strips("cols", "top"), c("1", "2", "10", "NA"))
+  # Dates by time, as R prints them, in reading order across wrapped rows.
+  expect_identical(strips("wrapped", "top"), format(sort(unique(df$d))))
+  # The labeller still applies, in level order.
+  expect_identical(strips("labelled", "top"), c("S", "medium", "L"))
+  # A computed factor's levels.
+  expect_identical(strips("computed", "top"), c("8", "4", "6"))
+  # Each panel draws its own rows: the "10" column has 2 points.
+  expect_identical(js(s, "[...document.querySelectorAll('#cols .glyph-facet-panel')].map(p => p.querySelectorAll('circle').length)"),
+                   list(2L, 3L, 2L, 1L))
+  expect_length(page_errors(s), 0)
+})

@@ -1,3 +1,14 @@
+# glyph (development version)
+
+## Bug fixes
+
+* Facet panels follow factor level order, as colours do (#80). They were
+  sorted as text, so a factor's levels were ignored and numbers came out of
+  order (10 before 2). Without levels, numbers sort numerically, dates by
+  time and text alphabetically. Unused levels get no panel, and missing
+  values come last. Computed facet expressions such as
+  `facet(cols = factor(cyl, levels = c(8, 4, 6)))` keep their levels too.
+
 # glyph 0.3.0
 
 ## Breaking changes
