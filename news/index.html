@@ -36,9 +36,16 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/josh45-source/glyph/blob/v0.3.0/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/josh45-source/glyph/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="glyph-development-version">glyph (development version)<a class="anchor" aria-label="anchor" href="#glyph-development-version"></a></h2>
+<div class="section level3">
+<h3 id="bug-fixes-development-version">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-development-version"></a></h3>
+<ul><li>Facet panels follow factor level order, as colours do (<a href="https://github.com/josh45-source/glyph/issues/80" class="external-link">#80</a>). They were sorted as text, so a factor’s levels were ignored and numbers came out of order (10 before 2). Without levels, numbers sort numerically, dates by time and text alphabetically. Unused levels get no panel, and missing values come last. Computed facet expressions such as <code>facet(cols = factor(cyl, levels = c(8, 4, 6)))</code> keep their levels too.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.0" id="glyph-030">glyph 0.3.0<a class="anchor" aria-label="anchor" href="#glyph-030"></a></h2><p class="text-muted">CRAN release: 2026-11-30</p>
 <div class="section level3">

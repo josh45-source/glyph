@@ -10,6 +10,10 @@ labels in a strip down the right side. With `rows` alone, panels stack
 in one column with their labels on the right. With `cols` alone, or with
 `wrap`, panels wrap into rows with each label in a strip on top.
 
+Panels follow the faceting variable's factor levels (leaving out unused
+levels), or else its sorted values: numbers in numeric order, dates by
+time and text alphabetically. A panel for missing values comes last.
+
 Shared axes are drawn once, on the outer panels: the y axis on the left
 column and the x axis on the bottom row. A strip shows the value alone,
 such as "4", unless `labeller` gives another label. Strip font size,
